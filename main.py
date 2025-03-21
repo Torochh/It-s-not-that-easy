@@ -17,10 +17,19 @@ class Player:
 	def __init__(self, x, y, width, height, speed):
 		self.x = x
 		self.y = y
+		self.hp = 100
+		self.max_hp = 150
+		self.attack = 10
+		self.defense = 5
+		self.inventory = ["Sword","Potion of Heal"]
+		self.inventory_open = False
+		self.color = WHITE
 		self.width = width
 		self.height = height
 		self.speed = speed
-		self.color = WHITE
+		self.selected_item_index = 0
+		self.player_image = pygame.image.load("player.png")
+		self.player_image = pygame.transform.scale(self.player_image, (100, 100))
 
 	def move(self, keys):
 		if keys[pygame.K_w]:
@@ -32,10 +41,73 @@ class Player:
 		if keys[pygame.K_d]:
 			self.x += self.speed
 
-	def draw(self, screen):
-		pygame.draw.rect(screen, self.color, (self.x, self.y, self.width, self.height))
+	def toggle_inventory(self):
+		self.inventory_open = not self.inventory_open
 
-player = Player(x=screen_width//2, y=screen_height//2, width=50, height=50, speed=2)
+	def draw_inventory(self, screen):
+
+		screen.fill((50, 50, 50))  # Szare tło ekwipunku
+		font = pygame.font.Font(None, 36)
+
+		inv_rect = pygame.Rect(200, 100, 600, 400)
+		pygame.draw.rect(screen, (50, 50, 50), inv_rect)
+		pygame.draw.rect(screen, (200, 200, 200), inv_rect, 5)
+
+		text = font.render("🎒 EKWIPUNEK", True, (255, 255, 255))
+		screen.blit(text, (inv_rect.x + 20, inv_rect.y + 20))
+
+		# Statystyki gracza
+		stats = [
+			f"❤️ HP: {self.hp}",
+			f"⚔️ Attack: {self.attack}",
+			f"🛡 Defense: {self.defense}",
+		]
+		y_offset = inv_rect.y + 60
+		for stat in stats:
+			stat_text = font.render(stat, True, (255, 255, 255))
+			screen.blit(stat_text, (inv_rect.x + 20, y_offset))
+			y_offset += 40
+
+		# Przedmioty w ekwipunku
+		y_offset += 20
+		for i, item in enumerate(self.inventory):
+			color = (255, 255, 255) if i != self.selected_item_index else(255, 255, 0)
+			item_text = font.render(f"📦 {item}" if i == self.selected_item_index else item, True, color)
+			screen.blit(item_text, (inv_rect.x + 20, y_offset))
+			y_offset += 40
+
+	def handle_inventory_input(self, event):
+		"""Obsługa klawiszy w ekwipunku."""
+		if event.type == pygame.KEYDOWN:
+			if event.key == pygame.K_UP:
+				self.selected_item_index = (self.selected_item_index - 1) % len(self.inventory)  # Nawigacja ⬆️
+			elif event.key == pygame.K_DOWN:
+				self.selected_item_index = (self.selected_item_index + 1) % len(self.inventory)  # Nawigacja ⬇️
+			elif event.key == pygame.K_RETURN:  # Użycie przedmiotu
+				self.use_item(self.selected_item_index)
+
+	def use_item(self, index):
+		"""Używanie przedmiotów z ekwipunku."""
+		if len(self.inventory) == 0:
+			return  # Jeśli ekwipunek jest pusty, nic nie robimy
+
+		item = self.inventory[index]
+
+		if item == "Potion of Heal":
+			self.hp = min(self.max_hp, self.hp + 50)  # Leczenie do max HP
+			print(f"🍷 Użyto {item}. HP: {self.hp}/{self.max_hp}")
+			self.inventory.pop(index)  # Usunięcie użytej mikstury
+		else:
+			print(f"ℹ️ {item} nie może być użyty.")
+
+		# Poprawienie indeksu, jeśli usunięto ostatni przedmiot
+		if self.selected_item_index >= len(self.inventory):
+			self.selected_item_index = max(0, len(self.inventory) - 1)
+
+	def draw(self, screen):
+		screen.blit(self.player_image, (player.x, player.y))  # Rysowanie sprite'a
+
+player = Player(x=screen_width//2, y=screen_height//2, width=50, height=50, speed=5)
 
 
 class Room:
@@ -47,15 +119,15 @@ class Room:
 		self.room_type = room_type
 
 	def draw(self, screen):
-		color = (0, 255, 0)  # Domyślny kolor dla pokoju
+		color = (0, 255, 0)
 		if self.room_type == 'enemy':
-			color = (255, 0, 0)  # Pokój z przeciwnikami
+			color = (255, 0, 0)
 		elif self.room_type == 'treasure':
-			color = (255, 255, 0)  # Pokój ze skarbem
+			color = (255, 255, 0)
 		elif self.room_type == 'merchant':
-			color = (0, 0, 255)  # Pokój z kupcem
+			color = (0, 0, 255)
 		elif self.room_type == 'crafting':
-			color = (150, 75, 0)  # Pokój z craftingiem
+			color = (150, 75, 0)
 		elif self.room_type == 'empty':
 			color = (100, 100, 100)
 
@@ -89,17 +161,30 @@ class Map:
 		(screen_width // 4 - self.room_width // 2, 2 * screen_height // 3 - self.room_height // 2),  # Pokój 3 (dolna część)
 		(3 * screen_width // 4 - self.room_width // 2, 2 * screen_height // 3 - self.room_height // 2)]  # Pokój 4 (górna część)
 
-        # Dodanie pokoi na podstawie tych pozycji
 		for pos in positions:
 			x, y = pos
-			room_type = random.choice(['enemy','empty'])  # Losowy typ pokoju
+			room_type = random.choice(['enemy','empty'])
 			self.rooms.append(Room(x, y, self.room_width, self.room_height, room_type))
 
-        # Piąty pokój na górze ekranu (pokój z craftingiem, kupcem itp.)
 		center_x = (screen_width - self.room_width) // 2
-		center_y = 50  # Ustawienie pokoju na górze ekranu
+		center_y = 50
 		self.rooms.append(Room(center_x, center_y, self.room_width, self.room_height, 'crafting'))
 
+	def player_in_room(self, room):
+		return(room.x < player.x < room.x + room.width and
+			room.y < player.y < room.y + room.height)
+
+	def reset_map(self):
+		for room in self.rooms:
+			if room.room_type == 'crafting' and self.player_in_room(room):
+				return
+
+		self.rooms = []
+		self.generate_map()
+
+	def enter_room(self, room):
+		if room.room_type in ['treasure','merchant']:
+			self.enemy_rooms_cleared = 0
 
 		treasure_chance = min(20 + self.enemy_rooms_cleared * 10, 100)
 		merchant_chance = min(10 + self.enemy_rooms_cleared * 5, 100)
@@ -134,13 +219,27 @@ while running:
 		if event.type == pygame.QUIT:
 			running = False
 
+		if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
+			player.toggle_inventory()
+
+		if player.inventory_open:
+			player.handle_inventory_input(event)
+
 		if game_state == "inside_room" and event.type == pygame.KEYDOWN:
 			if event.key == pygame.K_ESCAPE:
 				print("Wychodzenie z pokoju...")
+				mapa.reset_map()
 				game_state = "exploring"
 				player.x, player.y = df_position
 
-	keys = pygame.key.get_pressed()
+	if player.inventory_open:
+		player.draw_inventory(screen)
+		pygame.display.flip()
+		continue
+
+	screen.fill(BLACK)
+	mapa.draw(screen)
+	player.draw(screen)
 
 	if game_state == "inside_room":
 		screen.fill((150, 0, 0))
@@ -148,6 +247,7 @@ while running:
 		continue
 
 	if game_state == "exploring":
+		keys = pygame.key.get_pressed()
 		player.move(keys)
 
 		for room in mapa.rooms:
@@ -156,18 +256,6 @@ while running:
 				game_state = "inside_room"
 				current_room = room
 
-		screen.fill(BLACK)
-		mapa.draw(screen)
-		player.draw(screen)
-		pygame.display.flip()
-
-
-	screen.fill((BLACK))
-	player.draw(screen)
-
-	mapa.draw(screen)
-
 	pygame.display.flip()
-
 
 pygame.quit()
