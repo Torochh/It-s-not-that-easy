@@ -17,13 +17,14 @@ class Player:
 	def __init__(self, x, y, width, height, speed):
 		self.x = x
 		self.y = y
-		self.hp = 100
-		self.max_hp = 150
+		self.hp = 69
+		self.max_hp = 100
 		self.attack = 10
+		self.max_attack= 99
 		self.defense = 5
-		self.inventory = ["Sword","Potion of Heal"]
+		self.max_defense = 10
+		self.inventory = ["Sword","Potion of Heal","Potion of Armor","Potion of Atack"]
 		self.inventory_open = False
-		self.color = WHITE
 		self.width = width
 		self.height = height
 		self.speed = speed
@@ -75,8 +76,9 @@ class Player:
 			item_text = font.render(f"📦 {item}" if i == self.selected_item_index else item, True, color)
 			screen.blit(item_text, (inv_rect.x + 20, y_offset))
 			y_offset += 40
+		pygame.display.flip()
 
-	def handle_inventory_input(self, event):
+	def handle_inventory_input(self, event, battle_system):
 		"""Obsługa klawiszy w ekwipunku."""
 		if event.type == pygame.KEYDOWN:
 			if event.key == pygame.K_UP:
@@ -85,6 +87,8 @@ class Player:
 				self.selected_item_index = (self.selected_item_index + 1) % len(self.inventory)  # Nawigacja ⬇️
 			elif event.key == pygame.K_RETURN:  # Użycie przedmiotu
 				self.use_item(self.selected_item_index)
+				battle_system.turn = "enemies"
+				self.inventory_open = False
 
 	def use_item(self, index):
 		"""Używanie przedmiotów z ekwipunku."""
@@ -94,8 +98,16 @@ class Player:
 		item = self.inventory[index]
 
 		if item == "Potion of Heal":
-			self.hp = min(self.max_hp, self.hp + 50)  # Leczenie do max HP
+			self.hp = min(self.max_hp, self.hp + random.randint(1,50))  # Leczenie do max HP
 			print(f"🍷 Użyto {item}. HP: {self.hp}/{self.max_hp}")
+			self.inventory.pop(index)  # Usunięcie użytej mikstury
+		if item == "Potion of Armor":
+			self.defense = min(self.max_defense, self.defense + random.randint(1,5))  # Leczenie do max HP
+			print(f"🍷 Użyto {item}. HP: {self.defense}/{self.max_defense}")
+			self.inventory.pop(index)  # Usunięcie użytej mikstury
+		if item == "Potion of Atack":
+			self.attack = min(self.max_attack, self.attack + random.randint(1,20))  # Leczenie do max HP
+			print(f"🍷 Użyto {item}. HP: {self.attack}/{self.max_attack}")
 			self.inventory.pop(index)  # Usunięcie użytej mikstury
 		else:
 			print(f"ℹ️ {item} nie może być użyty.")
@@ -109,6 +121,31 @@ class Player:
 
 player = Player(x=screen_width//2, y=screen_height//2, width=50, height=50, speed=5)
 
+
+class Enemy:
+	def __init__(self, x, y, enemy_type):
+		self.x = x
+		self.y = y
+		self.width = 40
+		self.height = 40
+
+		# Definiujemy typy przeciwników
+		enemy_stats = {
+			"Slime": {"hp": 30, "attack": 5},
+			"Goblin": {"hp": 40, "attack": 7},
+			"Skeleton": {"hp": 50, "attack": 10},
+		}
+
+		self.type = enemy_type
+		self.hp = enemy_stats[enemy_type]["hp"]
+		self.attack = enemy_stats[enemy_type]["attack"]
+
+	def draw(self, screen):
+		"""Rysowanie przeciwnika jako prostokąt (na razie tymczasowo)"""
+		pygame.draw.rect(screen, (255, 0, 0), (self.x, self.y, self.width, self.height))
+
+	def is_alive(self):
+		return self.hp > 0
 
 class Room:
 	def __init__(self, x, y, width, height, room_type='empty'):
@@ -144,16 +181,146 @@ class Room:
 			return True
 		return False
 
+class BattleSystem:
+	def __init__(self):
+		self.game_state = "exploring"  # Możliwe stany: "exploring", "fighting"
+		self.current_enemies = []  # Lista przeciwników w bieżącej walce
+		self.turn = "player"  # Kto ma turę: "player" lub "enemies"
+		self.player_defending = False  # Czy gracz się broni?
+		self.battle_options = ["Atak", "Obrona", "Ekwipunek", "Ucieczka"]
+		self.selected_option = 0  # Aktualnie wybrana opcja
+		self.battle_message = ""
+
+	def start_battle(self, enemies):
+		"""Rozpoczyna walkę z podaną listą przeciwników."""
+		self.current_enemies = enemies
+		self.game_state = "fighting"
+		self.turn = "player"
+		self.set_battle_message("⚔️ Rozpoczyna się walka!")
+
+	def draw_battle_ui(self, screen,player):
+		font = pygame.font.Font(None, 36)
+
+    # UI walki
+		ui_rect = pygame.Rect(50, 800, 600, 200)
+		pygame.draw.rect(screen, (50, 50, 50), ui_rect)
+		pygame.draw.rect(screen, (200, 200, 200), ui_rect, 5)
+
+		text = font.render("Wybierz akcję:", True, (255, 255, 255))
+		screen.blit(text, (ui_rect.x + 20, ui_rect.y + 20))
+
+    # Statystyki gracza
+		stats = [
+			f"❤️ HP: {player.hp}/{player.max_hp}",
+			f"⚔️ Atak: {player.attack}",
+			f"🛡️ Obrona: {player.defense}",
+		]
+		y_offset = 50
+		for stat in stats:
+			stat_text = font.render(stat, True, (255, 255, 255))
+			screen.blit(stat_text, (50, y_offset))
+			y_offset += 40
+
+    # Opcje walki
+		y_offset = ui_rect.y + 60
+		for i, option in enumerate(self.battle_options):
+			color = (255, 255, 255) if i != self.selected_option else (255, 255, 0)
+			option_text = font.render(f"> {option}" if i == self.selected_option else option, True, color)
+			screen.blit(option_text, (ui_rect.x + 20, y_offset))
+		y_offset += 100
+
+	def set_battle_message(self, message):
+		"""Ustawia wiadomość w UI walki."""
+		self.battle_message = message
+
+	def draw_battle_message(self, screen):
+		"""Rysuje wiadomość w UI."""
+		if self.battle_message:
+			font = pygame.font.Font(None, 36)
+			text = font.render(self.battle_message, True, (255, 255, 255))
+			screen.blit(text, (50, 700))
+
+	def handle_battle_input(self, event, player):
+		"""Obsługa wyboru akcji przez gracza."""
+		if event.type == pygame.KEYDOWN:
+			if event.key == pygame.K_UP:
+				self.selected_option = (self.selected_option - 1) % len(self.battle_options)
+			elif event.key == pygame.K_DOWN:
+				self.selected_option = (self.selected_option + 1) % len(self.battle_options)
+			elif event.key == pygame.K_RETURN:
+				self.execute_action(player)
+
+	def execute_action(self, player):
+		"""Wykonuje wybraną akcję."""
+		selected_action = self.battle_options[self.selected_option]
+
+		if selected_action == "Atak":
+			target = self.current_enemies[0]
+			target.hp -= player.attack
+			self.set_battle_message(f"💥 Zadałeś {player.attack} dmg {target.type}!")
+
+			if not target.is_alive():
+				self.current_enemies.remove(target)
+
+			if len(self.current_enemies) == 0:
+				self.set_battle_message("🏆 Pokonałeś wszystkich przeciwników!")
+				self.game_state = "exploring"
+
+				player.x, player.y = 960, 540
+				mapa.clear_enemy_room()  # Zwiększamy licznik pokonanych pokojów
+				mapa.reset_map()
+				return
+
+			self.turn = "enemies"
+
+		elif selected_action == "Obrona":
+			self.player_defending = True
+			self.set_battle_message("🛡️ Przygotowujesz się do obrony!")
+			self.turn = "enemies"
+
+		elif selected_action == "Ekwipunek":
+			player.inventory_open = True
+			self.set_battle_message("Ekwipunek")
+			self.turn = "player"
+
+		elif selected_action == "Ucieczka":
+			if random.random() < 0.5:
+				self.set_battle_message("🏃 Uciekłeś z walki!")
+				self.game_state = "exploring"
+			else:
+				self.set_battle_message("🚫 Nie udało się uciec!")
+			self.turn = "enemies"
+
+	def enemy_turn(self, player):
+		"""Przeciwnicy atakują gracza w swojej turze."""
+		for enemy in self.current_enemies:
+			damage = enemy.attack // 2 if self.player_defending else enemy.attack
+			player.hp -= damage
+			self.set_battle_message(f"⚔️ {enemy.type} zadaje {damage} dmg!")
+
+		self.player_defending = False
+
+		if player.hp <= 0:
+			self.set_battle_message("Przegrales!")
+			pygame.time.delay(3000)
+			pygame.quit()
+			exit()
+
+		self.turn = "player"
+
 
 class Map:
 	def __init__(self, room_width, room_height):
 		self.rooms = []
 		self.room_width = room_width
 		self.room_height = room_height
+		self.enemies = []
 		self.enemy_rooms_cleared = 0
 		self.generate_map()
 
 	def generate_map(self):
+		self.rooms = []
+		self.enemies = []
 
 		positions = [
 		(screen_width // 4 - self.room_width // 2, screen_height // 3 - self.room_height // 2),  # Pokój 1 (lewa strona)
@@ -165,6 +332,15 @@ class Map:
 			x, y = pos
 			room_type = random.choice(['enemy','empty'])
 			self.rooms.append(Room(x, y, self.room_width, self.room_height, room_type))
+
+			if room_type == "enemy":
+					num_enemies = random.randint(1, 4)
+					for _ in range(num_enemies):
+						enemy_type = random.choice(["Slime", "Goblin", "Skeleton"])
+						enemy_x = x + random.randint(20, self.room_width - 60)
+						enemy_y = y + random.randint(20, self.room_height - 60)
+						self.enemies.append(Enemy(enemy_x, enemy_y, enemy_type))
+
 
 		center_x = (screen_width - self.room_width) // 2
 		center_y = 50
@@ -206,56 +382,82 @@ class Map:
 			room.draw(screen)
 
 	def clear_enemy_room(self):
+
 		self.enemy_rooms_cleared += 1
 
 
 mapa = Map(room_width=100, room_height=100)
 
+
 running = True
-df_position = (960, 540)
+battle_system = BattleSystem()
+can_toggle_inventory = True
 
 while running:
 	for event in pygame.event.get():
 		if event.type == pygame.QUIT:
 			running = False
 
-		if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
-			player.toggle_inventory()
-
 		if player.inventory_open:
-			player.handle_inventory_input(event)
+			player.draw_inventory(screen)
+			pygame.display.flip()
+			continue
 
-		if game_state == "inside_room" and event.type == pygame.KEYDOWN:
-			if event.key == pygame.K_ESCAPE:
-				print("Wychodzenie z pokoju...")
-				mapa.reset_map()
-				game_state = "exploring"
-				player.x, player.y = df_position
+		if event.type == pygame.KEYDOWN:
+			if event.key == pygame.K_TAB and can_toggle_inventory:
+				player.toggle_inventory()
+				can_toggle_inventory = False
 
-	if player.inventory_open:
-		player.draw_inventory(screen)
-		pygame.display.flip()
-		continue
+		elif event.type == pygame.KEYUP and event.key == pygame.K_TAB:
+			can_toggle_inventory = True
 
-	screen.fill(BLACK)
-	mapa.draw(screen)
-	player.draw(screen)
+		# Obsługa wiadomości w UI walki (znikają po Enterze)
+		if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+			battle_system.battle_message = ""
 
-	if game_state == "inside_room":
-		screen.fill((150, 0, 0))
-		pygame.display.flip()
-		continue
+		# Obsługa walki
+		if battle_system.game_state == "fighting":
+			battle_system.handle_battle_input(event, player)
 
-	if game_state == "exploring":
+	# Rysowanie ekranu
+	screen.fill((0, 0, 0))
+
+	# Tryb walki
+	if battle_system.game_state == "fighting":
+		for enemy in battle_system.current_enemies:
+			enemy.draw(screen)
+		battle_system.draw_battle_ui(screen, player)
+		battle_system.draw_battle_message(screen)
+
+		if battle_system.turn == "enemies":
+			battle_system.enemy_turn(player)
+
+	# Eksploracja świata
+	elif battle_system.game_state == "exploring":
 		keys = pygame.key.get_pressed()
 		player.move(keys)
 
 		for room in mapa.rooms:
 			if room.check_collision(player):
 				print("Wejście do pokoju!")
-				game_state = "inside_room"
-				current_room = room
+
+				if room.room_type == "enemy":
+					print("⚔️ Rozpoczyna się walka!")
+
+					enemies_in_room = [enemy for enemy in mapa.enemies if room.x <= enemy.x <= room.x + room.width]
+
+					if enemies_in_room:
+						battle_system.start_battle(enemies_in_room)
+						battle_system.game_state = "fighting"
+					else:
+						print("❌ Błąd: Brak przeciwników w pokoju enemy!")
+
+				else:
+					battle_system.game_state = "inside_room"
+					current_room = room
+
+		mapa.draw(screen)
+		player.draw(screen)
 
 	pygame.display.flip()
 
-pygame.quit()
