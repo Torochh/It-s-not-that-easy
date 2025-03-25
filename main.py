@@ -17,7 +17,7 @@ class Player:
 	def __init__(self, x, y, width, height, speed):
 		self.x = x
 		self.y = y
-		self.hp = 69
+		self.hp = 100
 		self.max_hp = 100
 		self.attack = 10
 		self.max_attack= 99
@@ -78,18 +78,6 @@ class Player:
 			y_offset += 40
 		pygame.display.flip()
 
-	def handle_inventory_input(self, event, battle_system):
-		"""Obsługa klawiszy w ekwipunku."""
-		if event.type == pygame.KEYDOWN:
-			if event.key == pygame.K_UP:
-				self.selected_item_index = (self.selected_item_index - 1) % len(self.inventory)  # Nawigacja ⬆️
-			elif event.key == pygame.K_DOWN:
-				self.selected_item_index = (self.selected_item_index + 1) % len(self.inventory)  # Nawigacja ⬇️
-			elif event.key == pygame.K_RETURN:  # Użycie przedmiotu
-				self.use_item(self.selected_item_index)
-				battle_system.turn = "enemies"
-				self.inventory_open = False
-
 	def use_item(self, index):
 		"""Używanie przedmiotów z ekwipunku."""
 		if len(self.inventory) == 0:
@@ -119,7 +107,7 @@ class Player:
 	def draw(self, screen):
 		screen.blit(self.player_image, (player.x, player.y))  # Rysowanie sprite'a
 
-player = Player(x=screen_width//2, y=screen_height//2, width=50, height=50, speed=5)
+player = Player(x=screen_width//2, y=screen_height//2, width=50, height=50, speed=2)
 
 
 class Enemy:
@@ -131,9 +119,9 @@ class Enemy:
 
 		# Definiujemy typy przeciwników
 		enemy_stats = {
-			"Slime": {"hp": 30, "attack": 5},
-			"Goblin": {"hp": 40, "attack": 7},
-			"Skeleton": {"hp": 50, "attack": 10},
+			"Slime": {"hp": 15, "attack": 2},
+			"Goblin": {"hp": 20, "attack": 4},
+			"Skeleton": {"hp": 25, "attack": 6},
 		}
 
 		self.type = enemy_type
@@ -227,7 +215,7 @@ class BattleSystem:
 			color = (255, 255, 255) if i != self.selected_option else (255, 255, 0)
 			option_text = font.render(f"> {option}" if i == self.selected_option else option, True, color)
 			screen.blit(option_text, (ui_rect.x + 20, y_offset))
-		y_offset += 100
+			y_offset += 40
 
 	def set_battle_message(self, message):
 		"""Ustawia wiadomość w UI walki."""
@@ -286,6 +274,7 @@ class BattleSystem:
 		elif selected_action == "Ucieczka":
 			if random.random() < 0.5:
 				self.set_battle_message("🏃 Uciekłeś z walki!")
+				player.x, player.y = screen_width // 2, screen_height // 2
 				self.game_state = "exploring"
 			else:
 				self.set_battle_message("🚫 Nie udało się uciec!")
@@ -334,7 +323,7 @@ class Map:
 			self.rooms.append(Room(x, y, self.room_width, self.room_height, room_type))
 
 			if room_type == "enemy":
-					num_enemies = random.randint(1, 4)
+					num_enemies = 1 #random.randint(1, 4)
 					for _ in range(num_enemies):
 						enemy_type = random.choice(["Slime", "Goblin", "Skeleton"])
 						enemy_x = x + random.randint(20, self.room_width - 60)
@@ -354,9 +343,17 @@ class Map:
 		for room in self.rooms:
 			if room.room_type == 'crafting' and self.player_in_room(room):
 				return
+		# central_room_x = (screen_width - self.room_width) // 2
+		# central_room_y = (screen_height - self.room_height) // 2
+		#
+		# if central_room_x < player.x < central_room_x + self.room_width and central_room_y < player.y < central_room_y + self.room_height:
+		# 	print("🚫 Nie można resetować mapy w centralnym pokoju!")
+		# 	return
 
 		self.rooms = []
 		self.generate_map()
+		player.x, player.y = screen_width // 2, screen_height // 2  # 🔥 Przenosimy gracza na środek
+		battle_system.game_state = "exploring"  # 🔥 Resetujemy tryb gry
 
 	def enter_room(self, room):
 		if room.room_type in ['treasure','merchant']:
@@ -398,18 +395,40 @@ while running:
 		if event.type == pygame.QUIT:
 			running = False
 
-		if player.inventory_open:
-			player.draw_inventory(screen)
-			pygame.display.flip()
-			continue
-
+		# Obsługa ekwipunku (blokujemy podwójne otwarcie)
 		if event.type == pygame.KEYDOWN:
 			if event.key == pygame.K_TAB and can_toggle_inventory:
 				player.toggle_inventory()
-				can_toggle_inventory = False
+				can_toggle_inventory = False  # 🔥 Blokada, żeby nie spamować TAB-em
 
 		elif event.type == pygame.KEYUP and event.key == pygame.K_TAB:
-			can_toggle_inventory = True
+			can_toggle_inventory = True  # 🔓 Odblokowanie TAB po puszczeniu klawisza
+
+		# ✅ Obsługa poruszania się po ekwipunku
+		if player.inventory_open:
+			player.draw_inventory(screen)
+			pygame.display.flip()
+
+			while player.inventory_open:  # 🔥 Blokujemy grę, dopóki ekwipunek jest otwarty
+				for event in pygame.event.get():
+					if event.type == pygame.KEYDOWN:
+						if event.key == pygame.K_UP:
+							player.selected_item_index = (player.selected_item_index - 1) % len(player.inventory)  # ⬆️
+						elif event.key == pygame.K_DOWN:
+							player.selected_item_index = (player.selected_item_index + 1) % len(player.inventory)  # ⬇️
+						elif event.key == pygame.K_RETURN:  # Użycie przedmiotu
+							player.use_item(player.selected_item_index)
+							if battle_system.game_state == "fighting":
+								battle_system.turn = "enemies"  # 🔥 W walce użycie przedmiotu kończy turę
+							player.inventory_open = False  # Zamykamy ekwipunek po użyciu przedmiotu
+						elif event.key == pygame.K_TAB or event.key == pygame.K_ESCAPE:
+							player.inventory_open = False  # Zamknięcie ekwipunku
+
+					player.draw_inventory(screen)  # 🔥 Aktualizujemy wyświetlanie ekwipunku po każdej zmianie
+					pygame.display.flip()
+
+			pygame.time.delay(100)  # 🔥 Małe opóźnienie, żeby uniknąć podwójnego wykrycia klawiszy
+			continue  # ✅ Blokujemy resztę kodu, dopóki ekwipunek jest otwarty
 
 		# Obsługa wiadomości w UI walki (znikają po Enterze)
 		if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
@@ -418,6 +437,16 @@ while running:
 		# Obsługa walki
 		if battle_system.game_state == "fighting":
 			battle_system.handle_battle_input(event, player)
+
+		if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+			# Możemy wyjść z pokoju, jeśli NIE jest to pokój 'enemy'
+			if current_room and battle_system.game_state != "fighting":
+				print(f"🚪 Wychodzisz z pokoju {current_room.room_type}")
+				mapa.reset_map()
+				player.x, player.y = screen_width // 2, screen_height // 2  # 🔥 Przenosimy gracza na środek
+				battle_system.game_state = "exploring"  # 🔥 Resetujemy tryb gry
+			else:
+				print("🚫 Nie można opuścić pokoju enemy bez walki!")
 
 	# Rysowanie ekranu
 	screen.fill((0, 0, 0))
