@@ -54,7 +54,7 @@ class Player:
 		pygame.draw.rect(screen, (50, 50, 50), inv_rect)
 		pygame.draw.rect(screen, (200, 200, 200), inv_rect, 5)
 
-		text = font.render("🎒 EKWIPUNEK", True, (255, 255, 255))
+		text = font.render("🎒 INVENTORY", True, (255, 255, 255))
 		screen.blit(text, (inv_rect.x + 20, inv_rect.y + 20))
 
 		# Statystyki gracza
@@ -119,14 +119,20 @@ class Enemy:
 
 		# Definiujemy typy przeciwników
 		enemy_stats = {
-			"Slime": {"hp": 15, "attack": 2},
-			"Goblin": {"hp": 20, "attack": 4},
-			"Skeleton": {"hp": 25, "attack": 6},
+			"Slime": {"hp": 15, "attack": 2, "loot": ["Slime Goo","Concentrated Slime Goo","Slime Core"]},
+			"Goblin": {"hp": 20, "attack": 4, "loot": ["Rusted Dagger","Potion of Heal","Goblin Core"]},
+			"Skeleton": {"hp": 25, "attack": 6, "loot": ["Bone","Old Bow","Skeleton Core"]}
 		}
 
 		self.type = enemy_type
 		self.hp = enemy_stats[enemy_type]["hp"]
 		self.attack = enemy_stats[enemy_type]["attack"]
+		self.loot_table = enemy_stats[enemy_type]["loot"]
+
+	def drop_loot(self):
+		if self.loot_table:
+			return random.choice(self.loot_table)  # 🎲 Losowy przedmiot z listy lootów
+		return None
 
 	def draw(self, screen):
 		"""Rysowanie przeciwnika jako prostokąt (na razie tymczasowo)"""
@@ -228,6 +234,15 @@ class BattleSystem:
 			text = font.render(self.battle_message, True, (255, 255, 255))
 			screen.blit(text, (50, 700))
 
+			pygame.display.flip()
+
+			waiting_for_input = True
+			while waiting_for_input:
+				for event in pygame.event.get():
+					if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+						waiting_for_input = False
+						self.battle_message = ""
+
 	def handle_battle_input(self, event, player):
 		"""Obsługa wyboru akcji przez gracza."""
 		if event.type == pygame.KEYDOWN:
@@ -248,10 +263,16 @@ class BattleSystem:
 			self.set_battle_message(f"💥 Zadałeś {player.attack} dmg {target.type}!")
 
 			if not target.is_alive():
+				loot = target.drop_loot()
+				if loot:
+					player.inventory.append(loot)  # 🎒 Dodanie lootu do ekwipunku
+					self.set_battle_message(f"🎁 Znalazłeś: {loot}!")
+
 				self.current_enemies.remove(target)
 
 			if len(self.current_enemies) == 0:
 				self.set_battle_message("🏆 Pokonałeś wszystkich przeciwników!")
+				pygame.time.delay(3000)
 				self.game_state = "exploring"
 
 				player.x, player.y = 960, 540
@@ -272,7 +293,7 @@ class BattleSystem:
 			self.turn = "player"
 
 		elif selected_action == "Ucieczka":
-			if random.random() < 0.5:
+			if random.random() < 0.6:
 				self.set_battle_message("🏃 Uciekłeś z walki!")
 				player.x, player.y = screen_width // 2, screen_height // 2
 				self.game_state = "exploring"
@@ -345,11 +366,14 @@ class Map:
 				return
 		# central_room_x = (screen_width - self.room_width) // 2
 		# central_room_y = (screen_height - self.room_height) // 2
+		# central_room_width = screen_width // 3  # 🔥 Definiujemy szerokość centralnego pokoju
+		# central_room_height = screen_height // 3  # 🔥 Definiujemy wysokość centralnego pokoju
 		#
-		# if central_room_x < player.x < central_room_x + self.room_width and central_room_y < player.y < central_room_y + self.room_height:
+		# if (central_room_x < player.x < central_room_x + central_room_width and
+		# 		central_room_y < player.y < central_room_y + central_room_height):
 		# 	print("🚫 Nie można resetować mapy w centralnym pokoju!")
 		# 	return
-
+		#
 		self.rooms = []
 		self.generate_map()
 		player.x, player.y = screen_width // 2, screen_height // 2  # 🔥 Przenosimy gracza na środek
@@ -364,13 +388,13 @@ class Map:
 
 		if self.enemy_rooms_cleared > 0:
 			if random.randint(1, 100) <= treasure_chance:
-				room_type = 'treasure'
+				room.room_type = 'treasure'
 			elif random.randint(1,100) <= merchant_chance:
-				room_type = 'merchant'
+				room.room_type = 'merchant'
 			else :
-				room_type = random.choice(['enemy','empty'])
+				room.room_type = random.choice(['enemy','empty'])
 		else:
-			room_type = 'enemy'
+			room.room_type = 'enemy'
 
 
 
