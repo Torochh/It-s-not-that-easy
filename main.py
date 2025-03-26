@@ -20,10 +20,12 @@ class Player:
 		self.hp = 100
 		self.max_hp = 100
 		self.attack = 10
+		self.base_attack = 10
 		self.max_attack= 99
 		self.defense = 5
+		self.base_defense = 5
 		self.max_defense = 10
-		self.inventory = ["Sword","Potion of Heal","Potion of Armor","Potion of Atack"]
+		self.inventory = ["Leather Armor", "Rusted Dagger","Potion of Heal","Potion of Armor","Potion of Atack"]
 		self.inventory_open = False
 		self.width = width
 		self.height = height
@@ -31,6 +33,8 @@ class Player:
 		self.selected_item_index = 0
 		self.player_image = pygame.image.load("player.png")
 		self.player_image = pygame.transform.scale(self.player_image, (100, 100))
+		self.equipped_weapon = None
+		self.equipped_armor = None
 
 	def move(self, keys):
 		if keys[pygame.K_w]:
@@ -54,28 +58,40 @@ class Player:
 		pygame.draw.rect(screen, (50, 50, 50), inv_rect)
 		pygame.draw.rect(screen, (200, 200, 200), inv_rect, 5)
 
-		text = font.render("🎒 INVENTORY", True, (255, 255, 255))
+		text = font.render("INVENTORY", True, (255, 255, 255))
 		screen.blit(text, (inv_rect.x + 20, inv_rect.y + 20))
 
 		# Statystyki gracza
 		stats = [
-			f"❤️ HP: {self.hp}",
-			f"⚔️ Attack: {self.attack}",
-			f"🛡 Defense: {self.defense}",
+			f"HP: {self.hp}",
+			f"Attack: {self.attack}",
+			f"Defense: {self.defense}",
 		]
-		y_offset = inv_rect.y + 60
+		y_offset = inv_rect.y + 50
 		for stat in stats:
 			stat_text = font.render(stat, True, (255, 255, 255))
 			screen.blit(stat_text, (inv_rect.x + 20, y_offset))
-			y_offset += 40
+			y_offset += 30
+
+		y_offset += 20
+
+		max_visible_items = 5
+		start_index = max(0, self.selected_item_index - (max_visible_items // 2))
+		end_index = min(len(self.inventory), start_index + max_visible_items)
+
 
 		# Przedmioty w ekwipunku
-		y_offset += 20
-		for i, item in enumerate(self.inventory):
-			color = (255, 255, 255) if i != self.selected_item_index else(255, 255, 0)
-			item_text = font.render(f"📦 {item}" if i == self.selected_item_index else item, True, color)
+		for i in range(start_index, end_index):
+			color =  (255, 255, 255) if i != self.selected_item_index else (255,255,0)
+			item_text = font.render(f"{self.inventory[i]}" if i == self.selected_item_index else self.inventory[i], True, color)
 			screen.blit(item_text, (inv_rect.x + 20, y_offset))
 			y_offset += 40
+
+		if start_index > 0:
+			screen.blit(font.render("⬆️", True, (255, 255, 255)), (inv_rect.x + 280, inv_rect.y + 40))
+		if end_index < len(self.inventory):
+			screen.blit(font.render("⬇️", True, (255, 255, 255)), (inv_rect.x + 280, inv_rect.y + 260))
+
 		pygame.display.flip()
 
 	def use_item(self, index):
@@ -85,20 +101,30 @@ class Player:
 
 		item = self.inventory[index]
 
+		weapons = {"Rusted Dagger": 1, "Sword:": 5, "Greatsword": 7}
+		armors = {"Leather Armor": 3, "Iron Armor": 5}
+
+		if item in weapons:
+			self.equipped_weapon = item
+			self.attack = self.base_attack + weapons[item]
+		elif item in armors:
+			self.equipped_armor = item
+			self.defense = self.base_defense + armors[item]
+		else:
+			print("nie moze byc zalozony")
+
 		if item == "Potion of Heal":
 			self.hp = min(self.max_hp, self.hp + random.randint(1,50))  # Leczenie do max HP
-			print(f"🍷 Użyto {item}. HP: {self.hp}/{self.max_hp}")
+			print(f"Użyto {item}. HP: {self.hp}/{self.max_hp}")
 			self.inventory.pop(index)  # Usunięcie użytej mikstury
 		if item == "Potion of Armor":
 			self.defense = min(self.max_defense, self.defense + random.randint(1,5))  # Leczenie do max HP
-			print(f"🍷 Użyto {item}. HP: {self.defense}/{self.max_defense}")
+			print(f"Użyto {item}. HP: {self.defense}/{self.max_defense}")
 			self.inventory.pop(index)  # Usunięcie użytej mikstury
 		if item == "Potion of Atack":
 			self.attack = min(self.max_attack, self.attack + random.randint(1,20))  # Leczenie do max HP
-			print(f"🍷 Użyto {item}. HP: {self.attack}/{self.max_attack}")
+			print(f"Użyto {item}. HP: {self.attack}/{self.max_attack}")
 			self.inventory.pop(index)  # Usunięcie użytej mikstury
-		else:
-			print(f"ℹ️ {item} nie może być użyty.")
 
 		# Poprawienie indeksu, jeśli usunięto ostatni przedmiot
 		if self.selected_item_index >= len(self.inventory):
@@ -205,9 +231,9 @@ class BattleSystem:
 
     # Statystyki gracza
 		stats = [
-			f"❤️ HP: {player.hp}/{player.max_hp}",
-			f"⚔️ Atak: {player.attack}",
-			f"🛡️ Obrona: {player.defense}",
+			f"HP: {player.hp}/{player.max_hp}",
+			f"Atak: {player.attack}",
+			f"Obrona: {player.defense}",
 		]
 		y_offset = 50
 		for stat in stats:
@@ -242,6 +268,22 @@ class BattleSystem:
 					if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
 						waiting_for_input = False
 						self.battle_message = ""
+	def wait_for_message_skip(self):
+		waiting = True
+		while waiting :
+			screen.fill((0,0,0))
+
+			for enemy in self.current_enemies:
+				enemy.draw(screen)
+
+			self.draw_battle_ui(screen, player)
+			self.draw_battle_message(screen)
+
+			pygame.display.flip()
+
+			for event in pygame.event.get():
+				if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+					waiting = False
 
 	def handle_battle_input(self, event, player):
 		"""Obsługa wyboru akcji przez gracza."""
@@ -260,21 +302,27 @@ class BattleSystem:
 		if selected_action == "Atak":
 			target = self.current_enemies[0]
 			target.hp -= player.attack
-			self.set_battle_message(f"💥 Zadałeś {player.attack} dmg {target.type}!")
+			self.set_battle_message(f"Zadałeś {player.attack} dmg {target.type}!")
+			self.wait_for_message_skip()
+
+			last_enemy = len(self.current_enemies) == 1
 
 			if not target.is_alive():
 				loot = target.drop_loot()
-				if loot:
-					player.inventory.append(loot)  # 🎒 Dodanie lootu do ekwipunku
-					self.set_battle_message(f"🎁 Znalazłeś: {loot}!")
-
 				self.current_enemies.remove(target)
 
-			if len(self.current_enemies) == 0:
-				self.set_battle_message("🏆 Pokonałeś wszystkich przeciwników!")
-				pygame.time.delay(3000)
-				self.game_state = "exploring"
+				if loot:
+					player.inventory.append(loot)  # 🎒 Dodanie lootu do ekwipunku
+					self.set_battle_message(f"Znalazłeś: {loot}!")
+					self.wait_for_message_skip()
 
+#				self.current_enemies.remove(target)
+
+			if last_enemy:
+				self.set_battle_message("Pokonałeś wszystkich przeciwników!")
+				self.wait_for_message_skip()
+
+				self.game_state = "exploring"
 				player.x, player.y = 960, 540
 				mapa.clear_enemy_room()  # Zwiększamy licznik pokonanych pokojów
 				mapa.reset_map()
