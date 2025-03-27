@@ -20,13 +20,13 @@ class Player:
 		self.y = y
 		self.hp = 100
 		self.max_hp = 100
-		self.attack = 10
-		self.base_attack = 10
+		self.attack = 1
+		self.base_attack = 1
 		self.max_attack= 99
 		self.defense = 5
 		self.base_defense = 5
 		self.max_defense = 10
-		self.inventory = ["Bleeding Axe","Leather Armor", "Rusted Dagger","Potion of Heal","Potion of Armor","Potion of Atack"]
+		self.inventory = ["Bloody Katana","Leather Armor", "Rusted Dagger","Potion of Heal","Potion of Armor","Potion of Atack"]
 		self.inventory_open = False
 		self.width = width
 		self.height = height
@@ -37,6 +37,12 @@ class Player:
 		self.equipped_weapon = None
 		self.equipped_armor = None
 		self.status_effects = {}
+
+
+		self.item_descriptions = {
+			"Bloody Katana": "Bloody Katana - found in river of blood . Deals 6dmg + apllies bleed for 2 rounds",
+			"Potion of Heal": "Potion of Heal - made from slime parts. Heals 1-50 hp",
+		}
 
 	def move(self, keys):
 		if keys[pygame.K_w]:
@@ -51,8 +57,12 @@ class Player:
 	def toggle_inventory(self):
 		self.inventory_open = not self.inventory_open
 
-	def draw_inventory(self, screen):
+	def get_selected_item(self):
+			if self.inventory:
+				return self.inventory[self.selected_item_index]
+			return None
 
+	def draw_inventory(self, screen):
 		screen.fill((50, 50, 50))  # Szare tło ekwipunku
 		font = pygame.font.Font(None, 36)
 
@@ -63,40 +73,48 @@ class Player:
 		text = font.render("INVENTORY", True, (255, 255, 255))
 		screen.blit(text, (inv_rect.x + 20, inv_rect.y + 20))
 
-		# Statystyki gracza
+	# Statystyki gracza - rysujemy je na górze ekranu ekwipunku
 		stats = [
 			f"HP: {self.hp}",
 			f"Attack: {self.attack}",
 			f"Defense: {self.defense}",
-			f" Weapon: {self.equipped_weapon if self.equipped_weapon else 'None'}",
-			f" Armor: {self.equipped_armor if self.equipped_armor else 'None'}"
+			f"Weapon: {self.equipped_weapon if self.equipped_weapon else 'None'}",
+			f"Armor: {self.equipped_armor if self.equipped_armor else 'None'}"
 		]
-		y_offset = inv_rect.y + 50
+		stats_offset = inv_rect.y + 50  # Początek dla statystyk
 		for stat in stats:
 			stat_text = font.render(stat, True, (255, 255, 255))
-			screen.blit(stat_text, (inv_rect.x + 20, y_offset))
-			y_offset += 30
+			screen.blit(stat_text, (inv_rect.x + 20, stats_offset))
+			stats_offset += 30  # Przesunięcie w dół dla każdego statystyki
 
-		y_offset += 20
+	# Po statystykach, zaczynamy wyświetlać przedmioty
+		y_offset = stats_offset + 20  # Odstęp po statystykach
 
 		max_visible_items = 5
 		start_index = max(0, self.selected_item_index - (max_visible_items // 2))
 		end_index = min(len(self.inventory), start_index + max_visible_items)
 
-
-		# Przedmioty w ekwipunku
+	# Rysowanie przedmiotów w ekwipunku
 		for i in range(start_index, end_index):
-			color =  (255, 255, 255) if i != self.selected_item_index else (255,255,0)
-			item_text = font.render(f"{self.inventory[i]}" if i == self.selected_item_index else self.inventory[i], True, color)
+			color = (255, 255, 255) if i != self.selected_item_index else (255, 255, 0)
+			item_text = font.render(self.inventory[i], True, color)
 			screen.blit(item_text, (inv_rect.x + 20, y_offset))
-			y_offset += 40
+			y_offset += 40  # Przesunięcie w dół dla każdego przedmiotu
 
+	# Strzałki przewijania
 		if start_index > 0:
 			screen.blit(font.render("⬆️", True, (255, 255, 255)), (inv_rect.x + 280, inv_rect.y + 40))
 		if end_index < len(self.inventory):
 			screen.blit(font.render("⬇️", True, (255, 255, 255)), (inv_rect.x + 280, inv_rect.y + 260))
 
-		pygame.display.flip()
+	# Jeśli wybrano przedmiot, wyświetl jego opis
+		selected_item = self.get_selected_item()
+		if selected_item:
+			description = self.item_descriptions.get(selected_item, "Brak opisu.")
+			desc_text = font.render(description, True, (200, 200, 200))
+			screen.blit(desc_text, (inv_rect.x + 250, inv_rect.y + 50))  # Przesuwamy opis na prawo od ekwipunku
+
+		pygame.display.flip()  # Odświeżenie ekranu
 
 	def use_item(self, index):
 		"""Używanie przedmiotów z ekwipunku."""
@@ -105,7 +123,7 @@ class Player:
 
 		item = self.inventory[index]
 
-		weapons = {"Rusted Dagger": 1, "Fire Sword:": 5, "Greatsword": 7, "Bleeding Axe": 6}
+		weapons = {"Rusted Dagger": 1, "Fire Sword:": 5, "Greatsword": 7, "Bleeding Axe": 6,"Bloody Katana":6}
 		armors = {"Leather Armor": 3, "Iron Armor": 5}
 
 		if item == self.equipped_weapon:
@@ -415,41 +433,36 @@ class BattleSystem:
 			self.set_battle_message(f"Zadałeś {player.attack} dmg {target.type}!")
 			self.wait_for_message_skip()
 
-			# **Sprawdzamy, czy przeciwnik przeżył**
-			if target.is_alive():
-				# **Nakładanie efektów tylko, jeśli przeciwnik nadal żyje**
-				if player.equipped_weapon == "Fire Sword" and "burn" not in target.status_effects:
-					target.apply_status_effect("burn", 2)
-				elif player.equipped_weapon == "Poison Dagger" and "poison" not in target.status_effects:
-					target.apply_status_effect("poison", 2)
-				elif player.equipped_weapon == "Bleeding Axe" and "bleed" not in target.status_effects:
-					target.apply_status_effect("bleed", 2)
-			else:
-				# **Jeśli przeciwnik padł, usuwamy go i dodajemy loot**
+			last_enemy = len(self.current_enemies) == 1
+
+            # Nakładanie efektów broni na przeciwnika, jeśli ich jeszcze nie ma
+			weapon_effects = {
+				"Fire Sword": "burn",
+				"Poison Dagger": "poison",
+				"Bloody Katana": "bleed",
+				"Bleeding Axe": "bleed",
+			}
+
+			if player.equipped_weapon in weapon_effects:
+				effect = weapon_effects[player.equipped_weapon]
+			if effect not in target.status_effects:
+				target.apply_status_effect(effect, 2)
+
+			if not target.is_alive():
 				loot = target.drop_loot()
 				self.current_enemies.remove(target)
 
 				if loot:
 					player.inventory.append(loot)
-					self.set_battle_message(f"🎁 Znalazłeś: {loot}!")
+					self.set_battle_message(f"Znalazłeś: {loot}!")
 					self.wait_for_message_skip()
 
-				# **Przesunięcie wyboru przeciwnika na innego**
-				if self.current_enemies:
-					self.selected_enemy = max(0, self.selected_enemy - 1)
-
-			# **Sprawdzamy, czy to był ostatni przeciwnik**
-			if not self.current_enemies:
-				self.set_battle_message("🏆 Pokonałeś wszystkich przeciwników!")
+			if last_enemy:
+				self.set_battle_message("Pokonałeś wszystkich przeciwników!")
 				self.wait_for_message_skip()
-
 				self.game_state = "exploring"
-				player.x, player.y = 960, 540
-				mapa.clear_enemy_room()  # 🔥 Resetujemy pokój
-				mapa.reset_map()
 				return
 
-			# **Przekazujemy turę przeciwnikom**
 			self.turn = "enemies"
 
 		elif selected_action == "Obrona":
@@ -505,41 +518,56 @@ class Map:
 		has_merchant = False
 
 		positions = [
-		(screen_width // 4 - self.room_width // 2, screen_height // 3 - self.room_height // 2),  # Pokój 1 (lewa strona)
-		(3 * screen_width // 4 - self.room_width // 2, screen_height // 3 - self.room_height // 2),  # Pokój 2 (prawa strona)
-		(screen_width // 4 - self.room_width // 2, 2 * screen_height // 3 - self.room_height // 2),  # Pokój 3 (dolna część)
-		(3 * screen_width // 4 - self.room_width // 2, 2 * screen_height // 3 - self.room_height // 2)]  # Pokój 4 (górna część)
+    			(screen_width // 4 - self.room_width // 2, screen_height // 3 - self.room_height // 2),
+    			(3 * screen_width // 4 - self.room_width // 2, screen_height // 3 - self.room_height // 2),
+    			(screen_width // 4 - self.room_width // 2, 2 * screen_height // 3 - self.room_height // 2),
+    			(3 * screen_width // 4 - self.room_width // 2, 2 * screen_height // 3 - self.room_height // 2)
+		]
 
 		for pos in positions:
 			x, y = pos
-			room_type = random.choice(['enemy', 'empty'])
+			room_type = random.choice(['enemy', 'empty'])  # Domyślnie enemy/empty
 
-			# 🔥 Jeśli mamy już "treasure", nie możemy go wylosować ponownie
-			if room_type == 'treasure' and has_treasure:
-				room_type = 'enemy'  # Zamieniamy na przeciwników
-			elif room_type == 'merchant' and has_merchant:
-				room_type = 'enemy'  # Zamieniamy na przeciwników
+    # 🔥 Jeśli pokonano wrogów, zwiększa się szansa na treasure/merchant
+			if self.enemy_rooms_cleared > 0:
+				treasure_chance = min(20 + self.enemy_rooms_cleared * 10, 100)
+				merchant_chance = min(10 + self.enemy_rooms_cleared * 5, 100)
 
-			# ✅ Jeśli teraz losujemy "treasure" lub "merchant", ustawiamy flagę
-			if room_type == 'treasure':
-				has_treasure = True
-			elif room_type == 'merchant':
-				has_merchant = True
+				if not has_treasure and random.randint(1, 100) <= treasure_chance:
+					room_type = 'treasure'
+					has_treasure = True
+				elif not has_merchant and random.randint(1, 100) <= merchant_chance:
+					room_type = 'merchant'
+					has_merchant = True
 
 			room = Room(x, y, self.room_width, self.room_height, room_type)
-			self.enter_room(room)
 			self.rooms.append(room)
 
-			# Tworzenie przeciwników w pokoju "enemy"
+# 🔥 Tworzenie przeciwników w pokoju "enemy"
 			if room.room_type == "enemy":
-				num_enemies = 1#random.randint(1, 4)
-				for _ in range(num_enemies):
+				num_enemies = random.randint(1, 4)  # 1-4 przeciwników na pokój
+				enemy_positions = [(x + self.room_width // 4, y + self.room_height // 4),
+				(x + 3 * self.room_width // 4, y + self.room_height // 4),
+				(x + self.room_width // 4, y + 3 * self.room_height // 4),
+				(x + 3 * self.room_width // 4, y + 3 * self.room_height // 4)]
+
+				random.shuffle(enemy_positions)  # 🎲 Przeciwnicy losowo przydzielani do pozycji
+
+				for i in range(num_enemies):
 					enemy_type = random.choice(["Slime", "Goblin", "Skeleton"])
-					enemy_x = x + random.randint(20, self.room_width - 60)
-					enemy_y = y + random.randint(20, self.room_height - 60)
+					enemy_x, enemy_y = enemy_positions[i]  # Każdy przeciwnik dostaje jedno miejsce
 					self.enemies.append(Enemy(enemy_x, enemy_y, enemy_type))
 
-		# 🔥 Pokój craftingowy na górze
+    # 🔥 Tworzenie przeciwników w pokoju "enemy"
+#			if room.room_type == "enemy":
+#				num_enemies = random.randint(1,4)
+#			for _ in range(num_enemies):
+#				enemy_type = random.choice(["Slime", "Goblin", "Skeleton"])
+#				enemy_x = x + random.randint(20, self.room_width - 60)
+#				enemy_y = y + random.randint(20, self.room_height - 60)
+#				self.enemies.append(Enemy(enemy_x, enemy_y, enemy_type))
+
+# 🔥 Pokój craftingowy na górze
 		center_x = (screen_width - self.room_width) // 2
 		center_y = 50
 		self.rooms.append(Room(center_x, center_y, self.room_width, self.room_height, 'crafting'))
@@ -558,18 +586,20 @@ class Map:
 		battle_system.game_state = "exploring"  # 🔥 Resetujemy tryb gry
 
 	def enter_room(self, room):
-		if room.room_type in ['treasure','merchant']:
-			self.enemy_rooms_cleared = 0
 
-		treasure_chance = min(20 + self.enemy_rooms_cleared * 10, 100)
-		merchant_chance = min(10 + self.enemy_rooms_cleared * 5, 100)
+		if room.room_type in ['treasure', 'merchant']:
+			self.enemy_rooms_cleared = 0  # 🎯 Zerujemy szansę na kolejne specjalne pokoje!
+			print(f"📉 Szansa zresetowana po wejściu do {room.room_type}!")
 
-		if self.enemy_rooms_cleared > 0 and room.room_type == "empty":  # 🔥 Zmieniamy tylko puste pokoje!
-			if random.randint(1, 100) <= treasure_chance and not any(r.room_type == "treasure" for r in self.rooms):
-				room.room_type = "treasure"
-			elif random.randint(1, 100) <= merchant_chance and not any(r.room_type == "merchant" for r in self.rooms):
-				room.room_type = "merchant"
-
+		if room.room_type == "enemy":
+			print("⚔️ Wchodzisz do pokoju przeciwników!")
+			self.start_battle()  # 🔥 Rozpoczęcie walki
+		elif room.room_type == "treasure":
+			print("💎 Wchodzisz do skarbca!")
+#			self.give_treasure()
+		elif room.room_type == "merchant":
+			print("🛒 Wchodzisz do sklepu!")
+#			self.open_shop()
 	def draw(self, screen):
 		for room in self.rooms:
 			room.draw(screen)
