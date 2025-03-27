@@ -105,8 +105,23 @@ class Player:
 
 		item = self.inventory[index]
 
-		weapons = {"Rusted Dagger": 1, "Fire Sword:": 5, "Greatsword": 7, "Bleeding Axe": 6}
+		weapons = {"Rusted Dagger": 1, "Fire Sword": 5, "Greatsword": 7, "Bleeding Axe": 6}
 		armors = {"Leather Armor": 3, "Iron Armor": 5}
+
+		cure_effects = {
+			"Antidote": "poison",
+			"Bandage": "bleed",
+			"Holy Water": "burn"
+		}
+		if item in cure_effects:
+			effect = cure_effects[item]
+			if effect in self.status_effects:
+				del self.status_effects[effect]
+				print(f"✅ Cured {effect}!")
+			else:
+				print(f"❌ No {effect} to cure!")
+			self.inventory.pop(index)
+			return
 
 		if item == self.equipped_weapon:
 			print(f"❌ Zdjęto broń: {item}")
@@ -157,7 +172,7 @@ class Player:
 	def process_status_effects(self):
 		"""Przetwarza efekty statusowe na początku tury."""
 		effects_to_remove = []
-		for effect, turns in self.status_effects.items():
+		for effect, turns in list(self.status_effects.items()):
 			if effect == "bleed":
 				self.hp -= 3  # 🩸 Krwawienie zabiera 3 HP na turę
 			elif effect == "poison":
@@ -197,7 +212,11 @@ class Enemy:
 			"Goblin": {"hp": 20, "attack": 4, "loot": ["Rusted Dagger","Potion of Heal","Goblin Core"]},
 			"Skeleton": {"hp": 25, "attack": 6, "loot": ["Bone","Old Bow","Skeleton Core"]}
 		}
-
+		self.resistances = {
+			"Slime": {"burn": True},      # Slimes resist fire
+			"Skeleton": {"bleed": True},  # Skeletons resist bleed
+			"Goblin": {}                  # Goblins have no resistances
+		}.get(enemy_type, {})
 		self.type = enemy_type
 		self.hp = enemy_stats[enemy_type]["hp"]
 		self.max_hp = self.hp
@@ -209,6 +228,9 @@ class Enemy:
 			return random.choice(self.loot_table)  # 🎲 Losowy przedmiot z listy lootów
 		return None
 	def apply_status_effect(self, effect, turns):
+		if self.resistances.get(effect, False):
+			print(f"{self.type} resistes {effect}")
+			return False
 		if effect in self.status_effects:
 			print(f"❌ {effect} już działa! Nie można nałożyć ponownie.")
 			return
@@ -218,7 +240,10 @@ class Enemy:
 
 	def process_status_effects(self):
 		effects_to_remove = []
-		for effect, turns in self.status_effects.items():
+
+	# Process each effect's damage
+		for effect, turns in list(self.status_effects.items()):  # Use list() to avoid dict size change during iteration
+		# Apply damage based on effect type
 			if effect == "bleed":
 				self.hp -= 3
 			elif effect == "poison":
@@ -226,15 +251,18 @@ class Enemy:
 			elif effect == "burn":
 				self.hp -= 5
 
-			print(f"⚠️ {self.type} cierpi na {effect} – HP: {self.hp}")
+		# Debug print (optional)
+			print(f"⚠️ {getattr(self, 'type', 'Player')} takes {effect} damage! Remaining turns: {turns}")
 
+		# Decrement turns and mark for removal if expired
 			self.status_effects[effect] -= 1
 			if self.status_effects[effect] <= 0:
 				effects_to_remove.append(effect)
 
+	# Remove expired effects
 		for effect in effects_to_remove:
 			del self.status_effects[effect]
-			print(f"✅ {self.type} jest wolny od {effect}!")
+			print(f"✅ {effect} wore off!")
 
 	def draw_health_bar(self, screen, is_selected=False):
 		"""Rysuje pasek zdrowia nad przeciwnikiem."""
@@ -328,6 +356,12 @@ class BattleSystem:
 		text = font.render("Wybierz akcję:", True, (255, 255, 255))
 		screen.blit(text, (ui_rect.x + 20, ui_rect.y + 20))
 
+		effect_y = 150
+		font = pygame.font.Font(None, 24)
+		for effect, turns in player.status_effects.items():
+			text = font.render(f"{effect.upper()} ({turns})", True, (255, 50, 50))
+			screen.blit(text, (50, effect_y))
+			effect_y += 25
     # Statystyki gracza
 		stats = [
 			f"HP: {player.hp}/{player.max_hp}",
@@ -473,10 +507,23 @@ class BattleSystem:
 
 	def enemy_turn(self, player):
 		"""Przeciwnicy atakują gracza w swojej turze."""
+		if not self.current_enemies:
+			return
+
 		for enemy in self.current_enemies:
 			damage = enemy.attack // 2 if self.player_defending else enemy.attack
 			player.hp -= damage
 			self.set_battle_message(f"⚔️ {enemy.type} zadaje {damage} dmg!")
+
+			if random.random() < 0.2:
+				possible_effects = { 
+					"Slime" : "poison",
+					"Skeleton": "bleed",
+				}
+				effect = possible_effects.get(enemy.type)
+				if effect:
+					player.apply_status_effect(effect, turns=2)
+					self.set_battle_message(f"☠️ {enemy.type} applies {effect}!")
 
 		self.player_defending = False
 
