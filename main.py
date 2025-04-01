@@ -183,7 +183,8 @@ class Player:
 			print(f"⚠️ Efekt {effect} – HP: {self.hp}/{self.max_hp}")
 
 			# Zmniejszamy czas trwania efektu
-			self.status_effects[effect] -= 1
+			self.status_effects[effect] = turns - 1
+
 			if self.status_effects[effect] <= 0:
 				effects_to_remove.append(effect)
 
@@ -255,7 +256,7 @@ class Enemy:
 			print(f"⚠️ {getattr(self, 'type', 'Player')} takes {effect} damage! Remaining turns: {turns}")
 
 		# Decrement turns and mark for removal if expired
-			self.status_effects[effect] -= 1
+			self.status_effects[effect] = turns - 1
 			if self.status_effects[effect] <= 0:
 				effects_to_remove.append(effect)
 
@@ -696,10 +697,15 @@ while running:
 
 	# Tryb walki
 	if battle_system.game_state == "fighting":
+		if battle_system.turn == "player":
+			player.process_status_effects()
+
+		screen.fill((0,0,0))
 		for enemy in battle_system.current_enemies:
 			enemy.draw(screen)
 		battle_system.draw_battle_ui(screen, player)
 		battle_system.draw_battle_message(screen)
+		pygame.display.flip()
 
 		if battle_system.turn == "enemies":
 			battle_system.enemy_turn(player)
