@@ -28,6 +28,12 @@ ITEM_DESCRIPTIONS = {
     "Potion of Armor": "Mikstura zwiększająca ochronę,\nna krótki czas podnosząca obronę.",
     "Potion of Atack": "Mikstura zwiększająca siłę ataku,\npozwalająca zadać większe obrażenia."
 }
+CRAFTING_RECIPES = { 
+    "Iron Armor": {"Iron Ingot": 3, "Leather Armor": 1},  
+    "Poison Dagger": {"Sucubus Core": 1, "Vial of Blood": 2, "Rusted Dagger": 1},  
+    "Greatsword": {"Iron Ingot": 5, "Bone": 2},  
+    "Potion of Heal": {"Slime Core": 2, "Water Flask": 1}  
+}
 
 # Opcje przy poziomowaniu
 leveling_options = ["Increase HP", "Increase Attack", "Increase Defense", "Exit"]
@@ -96,6 +102,10 @@ class Player:
         ]
         self.inventory_open = False
         self.selected_item_index = 0
+        
+        # Atrybuty craftingu
+        self.crafting_open = False 
+        self.crafting_selected_index = 0
 
         # Obraz postaci – upewnij się, że "player.png" znajduje się w folderze projektu
         self.player_image = pygame.image.load("player.png")
@@ -217,7 +227,7 @@ class Player:
             return
         item = self.inventory[index]
 
-        weapons = {"Rusted Dagger": 1, "Fire Sword": 5, "Greatsword": 7, "Bleeding Axe": 1}
+        weapons = {"Rusted Dagger": 1, "Fire Sword": 5, "Greatsword": 7, "Bleeding Axe": 1, "Cyklop's Club": 8}
         armors = {"Leather Armor": 3, "Iron Armor": 5}
 
         if item.name in ["Potion of Heal", "Potion of Armor", "Potion of Atack"]:
@@ -277,6 +287,78 @@ class Player:
         if self.selected_item_index >= len(self.inventory):
             self.selected_item_index = max(0, len(self.inventory) - 1)
 
+    def craft_item(self, selected_recipe):
+        if selected_recipe not in CRAFTING_RECIPES:
+            print("Niepoprawny przepis")
+            return
+        required_items = CRAFTING_RECIPES[selected_recipe]
+        for item, amount in required_items.items():
+            if sum(1 for i in self.inventory if i.name == item) < amount:
+                print("Brak wymaganych składników")
+                return
+        for item, amount in required_items.items():
+            for i in range(amount):
+                for inv_item in self.inventory:
+                    if inv_item.name == item:
+                        self.inventory.remove(inv_item)
+                        break
+        self.add_item(Item(selected_recipe, 1, stackable=False))
+        print(f"Stworzono {selected_recipe}")
+
+    def draw_crafting_ui(self, screen):
+        overlay = pygame.Surface((screen_width, screen_height))
+        overlay.set_alpha(200)
+        overlay.fill((0, 0, 0))
+        screen.blit(overlay, (0, 0))
+
+        panel_rect = pygame.Rect(500, 300, 600, 400)
+        pygame.draw.rect(screen, (50, 50, 50), panel_rect)
+        pygame.draw.rect(screen, (200, 200, 200), panel_rect, 5)
+
+        font = pygame.font.Font(None, 48)
+        title = font.render("Crafting Menu", True, WHITE)
+        screen.blit(title, (panel_rect.x + 20, panel_rect.y + 20))
+
+        font_small = pygame.font.Font(None, 36)
+        start_y = panel_rect.y + 80
+        craftable_items = self.get_craftable_items()  # Pobieramy dostępne przepisy
+
+        if not craftable_items:
+            no_items_text = font_small.render("Brak dostępnych przedmiotów do craftingu", True, (255, 50, 50))
+            screen.blit(no_items_text, (panel_rect.x + 40, start_y))
+            pygame.display.flip()
+            return
+
+        for i, recipe in enumerate(craftable_items):
+            color = (255, 255, 0) if i == self.crafting_selected_index else WHITE
+            recipe_text = font_small.render(recipe, True, color)
+            screen.blit(recipe_text, (panel_rect.x + 40, start_y + i * 40))
+
+        # Wyświetlamy wymagane składniki
+            required_items = CRAFTING_RECIPES[recipe]
+            y_offset = start_y + i * 40 + 30
+            for req_item, amount in required_items.items():
+                owned = sum(1 for item in self.inventory if item.name == req_item)
+                color = (0, 255, 0) if owned >= amount else (255, 50, 50)  # Zielony = wystarczająco, Czerwony = brak
+                item_text = font_small.render(f"{req_item}: {owned}/{amount}", True, color)
+                screen.blit(item_text, (panel_rect.x + 60, y_offset))
+                y_offset += 25
+
+        pygame.display.flip()
+
+
+    def get_craftable_items(self):
+        craftable = []
+        for recipe, required_items in CRAFTING_RECIPES.items():
+            can_craft = all(
+                sum(1 for item in self.inventory if item.name == req_item) >= amount
+                for req_item, amount in required_items.items()
+            )
+            if can_craft:
+                craftable.append(recipe)
+        return craftable
+
+
     def apply_status_effect(self, effect, turns):
         if effect in self.status_effects:
             print(f"❌ {effect} już działa! Nie można nałożyć ponownie.")
@@ -309,26 +391,6 @@ class Player:
             print(f"✅ Efekt {effect} zakończył się!")
         self.effects_processed = True
 
-    def draw(self, screen):
-        screen.blit(self.player_image, (self.x, self.y))
-
-# Dodanie metody przydzielania punktów do klasy Player
-def player_allocate(self, stat, points=1):
-    if self.skill_points < points:
-        print("Brak punktów umiejętności!")
-        return
-    self.skill_points -= points
-    if stat.lower() == "hp":
-        self.max_hp += 10 * points
-        self.hp += 10 * points
-    elif stat.lower() == "attack":
-        self.base_attack += 1 * points
-    elif stat.lower() == "defense":
-        self.base_defense += 1 * points
-    print(f"Przydzielono {points} punkt(y) do {stat}.")
-
-Player.allocate_skill_point = player_allocate
-
 class Enemy:
     def __init__(self, x, y, enemy_type):
         self.x = x
@@ -337,25 +399,83 @@ class Enemy:
         self.height = 40
         self.status_effects = {}
         enemy_stats = {
-            "Slime": {"hp": 15, "attack": 2, "loot": ["Slime Goo", "Concentrated Slime Goo", "Slime Core"]},
-            "Goblin": {"hp": 20, "attack": 4, "loot": ["Rusted Dagger", "Potion of Heal", "Goblin Core"]},
-            "Skeleton": {"hp": 25, "attack": 6, "loot": ["Bone", "Old Bow", "Skeleton Core"]}
+         "Slime": {
+            "hp": 15, "attack": 2,
+            "base_loot_chance": 50,  # Ogólna szansa na loot (50%)
+            "loot_table": {
+                "Slime Goo": 60,  # Szansa na wydropienie tego przedmiotu (60% w ramach puli)
+                "Concentrated Slime Goo": 30,
+                "Slime Core": 10
+            }
+            },
+        "Goblin": {
+            "hp": 20, "attack": 4,
+            "base_loot_chance": 70,  # Goblin ma większą szansę na drop
+            "loot_table": {
+                "Rusted Dagger": 40,
+                "Potion of Heal": 30,
+                "Goblin Core": 30
+            }
+        },
+        "Skeleton": {
+            "hp": 25, "attack": 6,
+            "base_loot_chance": 60,
+            "loot_table": {
+                "Bone": 50,
+                "Old Bow": 30,
+                "Skeleton Core": 20
+            }
+        },
+        "Cyklop": {
+            "hp": 60, "attack": 2,
+            "base_loot_chance": 50,
+            "loot_table": {
+                "Bone": 60,
+                "Cyklop's Club": 10,
+                "Skeleton Core": 30
         }
+        },
+        "Sucubus": {
+            "hp": 45, "attack": 6,
+            "base_loot_chance": 50,
+            "loot_table": {
+                "Part of Wing": 50,
+                "Vial of blood": 30,
+                "Sucubus Core": 20
+        }
+        }
+        }
+
+               
         self.resistances = {
             "Slime": {"burn": True},
             "Skeleton": {"bleed": True},
-            "Goblin": {}
+            "Goblin": {},
+            "Cyklop": {},
+            "Sucubus": {"bleed": True}
         }.get(enemy_type, {})
         self.type = enemy_type
         self.hp = enemy_stats[enemy_type]["hp"]
         self.max_hp = self.hp
         self.attack = enemy_stats[enemy_type]["attack"]
-        self.loot_table = enemy_stats[enemy_type]["loot"]
+        self.loot_table = enemy_stats[enemy_type]["loot_table"]
+        self.base_loot_chance = enemy_stats[enemy_type].get("base_loot_chance", 100)  # Jeśli brak, domyślnie 100%
+
 
     def drop_loot(self):
-        if self.loot_table:
-            return random.choice(self.loot_table)
-        return None
+        if random.randint(1, 100) > self.base_loot_chance:
+            return None  # Nie wypadł loot
+
+        total_weight = sum(self.loot_table.values())  # Suma wszystkich szans w tabeli lootu
+        roll = random.randint(1, total_weight)  # Losujemy wartość w przedziale całkowitej wagi lootu
+
+        cumulative = 0
+        for item, chance in self.loot_table.items():
+            cumulative += chance
+            if roll <= cumulative:
+                return item  # Ten przedmiot wypadł
+
+        return None 
 
     def apply_status_effect(self, effect, turns):
         if self.resistances.get(effect, False):
@@ -456,7 +576,7 @@ def draw_leveling_ui(screen, player, selected_index):
     # Rysowanie półprzezroczystego tła
     overlay = pygame.Surface((screen_width, screen_height))
     overlay.set_alpha(200)
-    overlay.fill((0, 0, 0))
+    #overlay.fill((0, 0, 0))
     screen.blit(overlay, (0, 0))
     
     # Panel centralny
@@ -478,9 +598,7 @@ def draw_leveling_ui(screen, player, selected_index):
         color = (255, 255, 0) if i == selected_index else WHITE
         option_text = font_small.render(option, True, color)
         screen.blit(option_text, (panel_rect.x + 40, start_y + i * 40))
-    
-    # Upewnij się, że nie wywołujesz pygame.display.flip() wewnątrz przetwarzania zdarzeń!
-    # Rysowanie odbywa się w głównej części pętli.
+    # Rysowanie odbywa się w głównej pętli; flip wykonujemy raz na końcu
 
 class BattleSystem:
     def __init__(self):
@@ -676,6 +794,7 @@ class Map:
         self.room_height = room_height
         self.enemies = []
         self.enemy_rooms_cleared = 0
+        self.cleared_enemy_rooms = 0
         self.has_treasure_spawned = False
         self.has_merchant_spawned = False
         self.generate_map()
@@ -752,9 +871,11 @@ class Map:
     
     def clear_enemy_room(self):
         self.enemy_rooms_cleared += 1
+        self.cleared_enemy_rooms += 1
+
 
 # Inicjalizacja podstawowych obiektów
-player = Player(x=screen_width // 2, y=screen_height // 2, width=50, height=50, speed=2)
+player = Player(x=screen_width//2, y=screen_height//2, width=50, height=50, speed=2)
 battle_system = BattleSystem()
 mapa = Map(room_width=100, room_height=100)
 can_toggle_inventory = True
@@ -767,7 +888,7 @@ while running:
         if event.type == pygame.QUIT:
             running = False
 
-        # Jeśli stan gry to leveling – przetwarzamy zdarzenia levelowania
+        # Obsługa ekranu levelowania
         if game_state == "leveling":
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_UP:
@@ -788,7 +909,6 @@ while running:
                                 player.allocate_skill_point("defense")
                 elif event.key == pygame.K_ESCAPE:
                     game_state = "exploring"
-            # Ważne: NIE wywołujemy draw_leveling_ui() tutaj – rysowanie odbywa się poza pętlą zdarzeń
             continue
 
         # Dla stanów exploring, fighting, inside_room:
@@ -826,7 +946,26 @@ while running:
             pygame.time.delay(100)
             continue
 
-        # Jeśli jesteśmy w trybie walki, obsługujemy wejście dla systemu walki
+        # Obsługa craftingu
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_c:
+                player.crafting_open = not player.crafting_open
+                player.crafting_selected_index = 0
+
+        if player.crafting_open and event.type == pygame.KEYDOWN:
+            craftable_items = player.get_craftable_items()
+
+            if event.key == pygame.K_UP:
+                player.crafting_selected_index = (player.crafting_selected_index - 1) % len(craftable_items)
+            elif event.key == pygame.K_DOWN:
+                player.crafting_selected_index = (player.crafting_selected_index + 1) % len(craftable_items)
+            elif event.key == pygame.K_RETURN and craftable_items:
+                selected_recipe = craftable_items[player.crafting_selected_index]
+                player.craft_item(selected_recipe)
+            elif event.key == pygame.K_ESCAPE:
+                player.crafting_open = False
+
+        # Obsługa trybu walki
         if game_state == "fighting":
             if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
                 battle_system.battle_message = ""
@@ -843,17 +982,19 @@ while running:
 
     # === Rysowanie (rendering) ===
 
-    # Jeśli stan to leveling, rysujemy ekran levelowania i pomijamy resztę
+    # Jeśli stan to leveling:
     if game_state == "leveling":
         draw_leveling_ui(screen, player, leveling_selected_index)
         pygame.display.flip()
         continue
 
-    # Dla pozostałych stanów – najpierw czyścimy ekran i rysujemy odpowiednie elementy
+    # W trybach craftingu, eksploracji, walki:
     screen.fill((0, 0, 0))
     if game_state == "fighting":
         if battle_system.turn == "player":
             player.process_status_effects()
+        if battle_system.turn == "enemies":
+            battle_system.enemy_turn(player)
         screen.fill((0, 0, 0))
         for enemy in battle_system.current_enemies:
             enemy.draw(screen)
@@ -862,6 +1003,11 @@ while running:
     elif game_state == "exploring":
         keys = pygame.key.get_pressed()
         player.move(keys)
+        # Najpierw sprawdzamy, czy crafting jest otwarty – jeżeli tak, rysujemy interfejs craftingu
+        if player.crafting_open:
+            player.draw_crafting_ui(screen)
+            pygame.display.flip()
+            continue  # Pomijamy resztę rysowania
         for room in mapa.rooms:
             if room.check_collision(player):
                 print("Wejście do pokoju!")
@@ -876,7 +1022,12 @@ while running:
                     game_state = "inside_room"
                     current_room = room
         mapa.draw(screen)
-        player.draw(screen)
+        # Rysujemy gracza
+        screen.blit(player.player_image, (player.x, player.y))
+        font_counter = pygame.font.Font(None, 36)
+        counter_text = font_counter.render(f"Pokonane pokoje z przeciwnikami : {mapa.cleared_enemy_rooms}", True, (255,255,255))
+        screen.blit(counter_text, (20,20))
+
     pygame.display.flip()
 
 pygame.quit()
