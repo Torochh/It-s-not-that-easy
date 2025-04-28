@@ -98,7 +98,11 @@ class Player:
             Item("Rusted Dagger", 1, stackable=False),
             Item("Potion of Heal", 3, stackable=True),
             Item("Potion of Armor", 1, stackable=True),
-            Item("Potion of Atack", 1, stackable=True)
+            Item("Potion of Atack", 1, stackable=True),
+            Item("Water Flask", 1, stackable=True),
+            Item("Slime Core", 2, stackable=True),
+            Item("Sucubus Core", 1, stackable=True),
+            Item("Vial of Blood", 2,stackable=True)
         ]
         self.inventory_open = False
         self.selected_item_index = 0
@@ -293,7 +297,7 @@ class Player:
             return
         required_items = CRAFTING_RECIPES[selected_recipe]
         for item, amount in required_items.items():
-            if sum(1 for i in self.inventory if i.name == item) < amount:
+            if sum(item.quantity for item in self.inventory if item.name == item) < amount:
                 print("Brak wymaganych składników")
                 return
         for item, amount in required_items.items():
@@ -306,11 +310,13 @@ class Player:
         print(f"Stworzono {selected_recipe}")
 
     def draw_crafting_ui(self, screen):
+        # Rysowanie półprzezroczystego tła
         overlay = pygame.Surface((screen_width, screen_height))
         overlay.set_alpha(200)
         overlay.fill((0, 0, 0))
         screen.blit(overlay, (0, 0))
 
+        # Panel główny craftingu
         panel_rect = pygame.Rect(500, 300, 600, 400)
         pygame.draw.rect(screen, (50, 50, 50), panel_rect)
         pygame.draw.rect(screen, (200, 200, 200), panel_rect, 5)
@@ -321,7 +327,9 @@ class Player:
 
         font_small = pygame.font.Font(None, 36)
         start_y = panel_rect.y + 80
-        craftable_items = self.get_craftable_items()  # Pobieramy dostępne przepisy
+
+        # Pobierz listę przepisów, które gracz może wykonać
+        craftable_items = self.get_craftable_items()
 
         if not craftable_items:
             no_items_text = font_small.render("Brak dostępnych przedmiotów do craftingu", True, (255, 50, 50))
@@ -329,35 +337,50 @@ class Player:
             pygame.display.flip()
             return
 
+        # Rysujemy listę dostępnych przepisów (lewa strona panelu)
         for i, recipe in enumerate(craftable_items):
             color = (255, 255, 0) if i == self.crafting_selected_index else WHITE
             recipe_text = font_small.render(recipe, True, color)
             screen.blit(recipe_text, (panel_rect.x + 40, start_y + i * 40))
 
-        # Wyświetlamy wymagane składniki
-            required_items = CRAFTING_RECIPES[recipe]
-            y_offset = start_y + i * 40 + 30
-            for req_item, amount in required_items.items():
-                owned = sum(1 for item in self.inventory if item.name == req_item)
-                color = (0, 255, 0) if owned >= amount else (255, 50, 50)  # Zielony = wystarczająco, Czerwony = brak
-                item_text = font_small.render(f"{req_item}: {owned}/{amount}", True, color)
-                screen.blit(item_text, (panel_rect.x + 60, y_offset))
-                y_offset += 25
+        # Pobieramy aktualnie wybrany przepis
+        selected_recipe = craftable_items[self.crafting_selected_index]
+        required_items = CRAFTING_RECIPES[selected_recipe]
+
+        # Rysujemy tytuł i składniki dla wybranego przepisu (prawa strona panelu)
+        req_title = font_small.render("Wymagane składniki:", True, WHITE)
+        screen.blit(req_title, (panel_rect.x + 320, start_y))
+        y_offset = start_y + 40
+        for req_item, amount in required_items.items():
+            owned = sum(item.quantity for item in self.inventory if item.name == req_item)
+            # Zielony, jeśli mamy wystarczająco, czerwony, gdy nie:
+            req_color = (0, 255, 0) if owned >= amount else (255, 50, 50)
+            req_text = font_small.render(f"{req_item}: {owned}/{amount}", True, req_color)
+            screen.blit(req_text, (panel_rect.x + 320, y_offset))
+            y_offset += 30
 
         pygame.display.flip()
+
 
 
     def get_craftable_items(self):
         craftable = []
         for recipe, required_items in CRAFTING_RECIPES.items():
             can_craft = all(
-                sum(1 for item in self.inventory if item.name == req_item) >= amount
+                sum(item.quantity for item in self.inventory if item.name == req_item) >= amount
                 for req_item, amount in required_items.items()
             )
             if can_craft:
                 craftable.append(recipe)
         return craftable
 
+
+    def apply_status_effect(self, effect, turns):
+        if effect in self.status_effects:
+            print(f"❌ {effect} już działa! Nie można nałożyć ponownie.")
+            return
+        self.status_effects[effect] = (turns, False)
+        print(f"🔥 Otrzymałeś efekt: {effect} na {turns} tur!")
 
     def process_status_effects(self):
         if self.effects_processed:
@@ -392,11 +415,51 @@ class Enemy:
         self.height = 40
         self.status_effects = {}
         enemy_stats = {
-            "Slime": {"hp": 15, "attack": 2, "loot": ["Slime Goo", "Concentrated Slime Goo", "Slime Core"]},
-            "Goblin": {"hp": 20, "attack": 4, "loot": ["Rusted Dagger", "Potion of Heal", "Goblin Core"]},
-            "Skeleton": {"hp": 25, "attack": 6, "loot": ["Bone", "Old Bow", "Skeleton Core"]},
-            "Cyklop": {"hp": 60, "attack": 2, "loot": ["Bone", "Cyklop's Club", "Cyklop Core"]},
-            "Sucubus": {"hp": 35, "attack": 7, "loot": ["Wing Part", "Vial of Blood", "Sucubus Core"]}
+         "Slime": {
+            "hp": 15, "attack": 2,
+            "base_loot_chance": 50,  # Ogólna szansa na loot (50%)
+            "loot_table": {
+                "Slime Goo": 60,  # Szansa na wydropienie tego przedmiotu (60% w ramach puli)
+                "Concentrated Slime Goo": 30,
+                "Slime Core": 10
+            }
+            },
+        "Goblin": {
+            "hp": 20, "attack": 4,
+            "base_loot_chance": 70,  # Goblin ma większą szansę na drop
+            "loot_table": {
+                "Rusted Dagger": 40,
+                "Potion of Heal": 30,
+                "Goblin Core": 30
+            }
+        },
+        "Skeleton": {
+            "hp": 25, "attack": 6,
+            "base_loot_chance": 60,
+            "loot_table": {
+                "Bone": 50,
+                "Old Bow": 30,
+                "Skeleton Core": 20
+            }
+        },
+        "Cyklop": {
+            "hp": 60, "attack": 2,
+            "base_loot_chance": 50,
+            "loot_table": {
+                "Bone": 60,
+                "Cyklop's Club": 10,
+                "Skeleton Core": 30
+        }
+        },
+        "Sucubus": {
+            "hp": 45, "attack": 6,
+            "base_loot_chance": 50,
+            "loot_table": {
+                "Part of Wing": 50,
+                "Vial of blood": 30,
+                "Sucubus Core": 20
+        }
+        }
         }
         self.resistances = {
             "Slime": {"burn": True},
@@ -409,12 +472,24 @@ class Enemy:
         self.hp = enemy_stats[enemy_type]["hp"]
         self.max_hp = self.hp
         self.attack = enemy_stats[enemy_type]["attack"]
-        self.loot_table = enemy_stats[enemy_type]["loot"]
+        self.loot_table = enemy_stats[enemy_type]["loot_table"]
+        self.base_loot_chance = enemy_stats[enemy_type].get("base_loot_chance", 100)  # Jeśli brak, domyślnie 100%
+
 
     def drop_loot(self):
-        if self.loot_table:
-            return random.choice(self.loot_table)
-        return None
+        if random.randint(1, 100) > self.base_loot_chance:
+            return None  # Nie wypadł loot
+
+        total_weight = sum(self.loot_table.values())  # Suma wszystkich szans w tabeli lootu
+        roll = random.randint(1, total_weight)  # Losujemy wartość w przedziale całkowitej wagi lootu
+
+        cumulative = 0
+        for item, chance in self.loot_table.items():
+            cumulative += chance
+            if roll <= cumulative:
+                return item  # Ten przedmiot wypadł
+
+        return None 
 
     def apply_status_effect(self, effect, turns):
         if self.resistances.get(effect, False):
@@ -893,14 +968,14 @@ while running:
 
         if player.crafting_open and event.type == pygame.KEYDOWN:
             craftable_items = player.get_craftable_items()
-
-            if event.key == pygame.K_UP:
-                player.crafting_selected_index = (player.crafting_selected_index - 1) % len(craftable_items)
-            elif event.key == pygame.K_DOWN:
-                player.crafting_selected_index = (player.crafting_selected_index + 1) % len(craftable_items)
-            elif event.key == pygame.K_RETURN and craftable_items:
-                selected_recipe = craftable_items[player.crafting_selected_index]
-                player.craft_item(selected_recipe)
+            if craftable_items:
+                if event.key == pygame.K_UP:
+                    player.crafting_selected_index = (player.crafting_selected_index - 1) % len(craftable_items)
+                elif event.key == pygame.K_DOWN:
+                    player.crafting_selected_index = (player.crafting_selected_index + 1) % len(craftable_items)
+                elif event.key == pygame.K_RETURN and craftable_items:
+                    selected_recipe = craftable_items[player.crafting_selected_index]
+                    player.craft_item(selected_recipe)
             elif event.key == pygame.K_ESCAPE:
                 player.crafting_open = False
 

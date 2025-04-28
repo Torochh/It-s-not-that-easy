@@ -34,6 +34,21 @@ CRAFTING_RECIPES = {
     "Greatsword": {"Iron Ingot": 5, "Bone": 2},  
     "Potion of Heal": {"Slime Core": 2, "Water Flask": 1}  
 }
+ITEM_PROPERTIES = {
+    "Bleeding Axe": {"stackable": False},
+    "Leather Armor": {"stackable": False},
+    "Rusted Dagger": {"stackable": False},
+    "Potion of Heal": {"stackable": True},
+    "Potion of Armor": {"stackable": True},
+    "Potion of Atack": {"stackable": True},
+    "Water Flask": {"stackable": True},
+    "Slime Core": {"stackable": True},
+    "Sucubus Core": {"stackable": True},
+    "Vial of Blood": {"stackable": True},
+    "Iron Armor": {"stackable": False},
+    "Poison Dagger": {"stackable": False},
+    "Greatsword": {"stackable": False}
+}
 
 # Opcje przy poziomowaniu
 leveling_options = ["Increase HP", "Increase Attack", "Increase Defense", "Exit"]
@@ -45,7 +60,7 @@ class Item:
     def __init__(self, name, quantity=1, stackable=True):
         self.name = name
         self.quantity = quantity
-        self.stackable = stackable
+        self.stackable = ITEM_PROPERTIES.get(name, {}).get("stackable", True)
         
     def add(self, count=1):
         if self.stackable:
@@ -93,12 +108,16 @@ class Player:
 
         # Ekwipunek – lista obiektów Item
         self.inventory = [
-            Item("Bleeding Axe", 1, stackable=False),
-            Item("Leather Armor", 1, stackable=False),
-            Item("Rusted Dagger", 1, stackable=False),
-            Item("Potion of Heal", 3, stackable=True),
-            Item("Potion of Armor", 1, stackable=True),
-            Item("Potion of Atack", 1, stackable=True)
+            Item("Bleeding Axe", 1),
+            Item("Leather Armor", 1),
+            Item("Rusted Dagger", 1),
+            Item("Potion of Heal", 3),
+            Item("Potion of Armor", 1),
+            Item("Potion of Atack", 1),
+            Item("Water Flask", 1),
+            Item("Slime Core", 2),
+            Item("Sucubus Core", 1),
+            Item("Vial of Blood", 2)
         ]
         self.inventory_open = False
         self.selected_item_index = 0
@@ -227,7 +246,7 @@ class Player:
             return
         item = self.inventory[index]
 
-        weapons = {"Rusted Dagger": 1, "Fire Sword": 5, "Greatsword": 7, "Bleeding Axe": 1, "Cyklop's Club": 8}
+        weapons = {"Rusted Dagger": 1, "Fire Sword": 5, "Greatsword": 7, "Bleeding Axe": 1, "Cyklop's Club": 8, "Poison Dagger": 4}
         armors = {"Leather Armor": 3, "Iron Armor": 5}
 
         if item.name in ["Potion of Heal", "Potion of Armor", "Potion of Atack"]:
@@ -292,25 +311,28 @@ class Player:
             print("Niepoprawny przepis")
             return
         required_items = CRAFTING_RECIPES[selected_recipe]
-        for item, amount in required_items.items():
-            if sum(1 for i in self.inventory if i.name == item) < amount:
+        for ingredient, amount in required_items.items():
+            if sum(inv_item.quantity for inv_item in self.inventory if inv_item.name == ingredient) < amount:
                 print("Brak wymaganych składników")
                 return
-        for item, amount in required_items.items():
-            for i in range(amount):
+        for ingredient, amount in required_items.items():
+            for _ in range(amount):
                 for inv_item in self.inventory:
-                    if inv_item.name == item:
+                    if inv_item.name == ingredient:
                         self.inventory.remove(inv_item)
                         break
-        self.add_item(Item(selected_recipe, 1, stackable=False))
+        #stackable = ITEM_PROPERTIES.get(selected_recipe, {}).get("stackable", False)
+        self.add_item(Item(selected_recipe, 1))
         print(f"Stworzono {selected_recipe}")
 
     def draw_crafting_ui(self, screen):
+        # Rysowanie półprzezroczystego tła
         overlay = pygame.Surface((screen_width, screen_height))
         overlay.set_alpha(200)
         overlay.fill((0, 0, 0))
         screen.blit(overlay, (0, 0))
 
+        # Panel główny craftingu
         panel_rect = pygame.Rect(500, 300, 600, 400)
         pygame.draw.rect(screen, (50, 50, 50), panel_rect)
         pygame.draw.rect(screen, (200, 200, 200), panel_rect, 5)
@@ -321,37 +343,50 @@ class Player:
 
         font_small = pygame.font.Font(None, 36)
         start_y = panel_rect.y + 80
-        craftable_items = self.get_craftable_items()  # Pobieramy dostępne przepisy
+
+        # Pobierz listę przepisów, które gracz może wykonać
+        craftable_items = self.get_craftable_items()
 
         if not craftable_items:
             no_items_text = font_small.render("Brak dostępnych przedmiotów do craftingu", True, (255, 50, 50))
             screen.blit(no_items_text, (panel_rect.x + 40, start_y))
             pygame.display.flip()
             return
+        
+        if self.crafting_selected_index >= len(craftable_items):
+            self.crafting_selected_index = 0
 
+        # Rysujemy listę dostępnych przepisów (lewa strona panelu)
         for i, recipe in enumerate(craftable_items):
             color = (255, 255, 0) if i == self.crafting_selected_index else WHITE
             recipe_text = font_small.render(recipe, True, color)
             screen.blit(recipe_text, (panel_rect.x + 40, start_y + i * 40))
 
-        # Wyświetlamy wymagane składniki
-            required_items = CRAFTING_RECIPES[recipe]
-            y_offset = start_y + i * 40 + 30
-            for req_item, amount in required_items.items():
-                owned = sum(1 for item in self.inventory if item.name == req_item)
-                color = (0, 255, 0) if owned >= amount else (255, 50, 50)  # Zielony = wystarczająco, Czerwony = brak
-                item_text = font_small.render(f"{req_item}: {owned}/{amount}", True, color)
-                screen.blit(item_text, (panel_rect.x + 60, y_offset))
-                y_offset += 25
+        # Pobieramy aktualnie wybrany przepis
+        selected_recipe = craftable_items[self.crafting_selected_index]
+        required_items = CRAFTING_RECIPES[selected_recipe]
+
+        # Rysujemy tytuł i składniki dla wybranego przepisu (prawa strona panelu)
+        req_title = font_small.render("Wymagane składniki:", True, WHITE)
+        screen.blit(req_title, (panel_rect.x + 320, start_y))
+        y_offset = start_y + 40
+        for req_item, amount in required_items.items():
+            owned = sum(item.quantity for item in self.inventory if item.name == req_item)
+            # Zielony, jeśli mamy wystarczająco, czerwony, gdy nie:
+            req_color = (0, 255, 0) if owned >= amount else (255, 50, 50)
+            req_text = font_small.render(f"{req_item}: {owned}/{amount}", True, req_color)
+            screen.blit(req_text, (panel_rect.x + 320, y_offset))
+            y_offset += 30
 
         pygame.display.flip()
+
 
 
     def get_craftable_items(self):
         craftable = []
         for recipe, required_items in CRAFTING_RECIPES.items():
             can_craft = all(
-                sum(1 for item in self.inventory if item.name == req_item) >= amount
+                sum(item.quantity for item in self.inventory if item.name == req_item) >= amount
                 for req_item, amount in required_items.items()
             )
             if can_craft:
@@ -445,8 +480,6 @@ class Enemy:
         }
         }
         }
-
-               
         self.resistances = {
             "Slime": {"burn": True},
             "Skeleton": {"bleed": True},
@@ -954,14 +987,14 @@ while running:
 
         if player.crafting_open and event.type == pygame.KEYDOWN:
             craftable_items = player.get_craftable_items()
-
-            if event.key == pygame.K_UP:
-                player.crafting_selected_index = (player.crafting_selected_index - 1) % len(craftable_items)
-            elif event.key == pygame.K_DOWN:
-                player.crafting_selected_index = (player.crafting_selected_index + 1) % len(craftable_items)
-            elif event.key == pygame.K_RETURN and craftable_items:
-                selected_recipe = craftable_items[player.crafting_selected_index]
-                player.craft_item(selected_recipe)
+            if craftable_items:
+                if event.key == pygame.K_UP:
+                    player.crafting_selected_index = (player.crafting_selected_index - 1) % len(craftable_items)
+                elif event.key == pygame.K_DOWN:
+                    player.crafting_selected_index = (player.crafting_selected_index + 1) % len(craftable_items)
+                elif event.key == pygame.K_RETURN and craftable_items:
+                    selected_recipe = craftable_items[player.crafting_selected_index]
+                    player.craft_item(selected_recipe)
             elif event.key == pygame.K_ESCAPE:
                 player.crafting_open = False
 
