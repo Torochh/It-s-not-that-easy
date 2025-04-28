@@ -34,6 +34,21 @@ CRAFTING_RECIPES = {
     "Greatsword": {"Iron Ingot": 5, "Bone": 2},  
     "Potion of Heal": {"Slime Core": 2, "Water Flask": 1}  
 }
+ITEM_PROPERTIES = {
+    "Bleeding Axe": {"stackable": False},
+    "Leather Armor": {"stackable": False},
+    "Rusted Dagger": {"stackable": False},
+    "Potion of Heal": {"stackable": True},
+    "Potion of Armor": {"stackable": True},
+    "Potion of Atack": {"stackable": True},
+    "Water Flask": {"stackable": True},
+    "Slime Core": {"stackable": True},
+    "Sucubus Core": {"stackable": True},
+    "Vial of Blood": {"stackable": True},
+    "Iron Armor": {"stackable": False},
+    "Poison Dagger": {"stackable": False},
+    "Greatsword": {"stackable": False}
+}
 
 # Opcje przy poziomowaniu
 leveling_options = ["Increase HP", "Increase Attack", "Increase Defense", "Exit"]
@@ -45,7 +60,7 @@ class Item:
     def __init__(self, name, quantity=1, stackable=True):
         self.name = name
         self.quantity = quantity
-        self.stackable = stackable
+        self.stackable = ITEM_PROPERTIES.get(name, {}).get("stackable", True)
         
     def add(self, count=1):
         if self.stackable:
@@ -84,6 +99,7 @@ class Player:
         self.defense = 5
         self.base_defense = 5
         self.max_defense = 10
+        self.stunned = False
 
         # Atrybuty levelowania
         self.level = 1
@@ -93,16 +109,16 @@ class Player:
 
         # Ekwipunek – lista obiektów Item
         self.inventory = [
-            Item("Bleeding Axe", 1, stackable=False),
-            Item("Leather Armor", 1, stackable=False),
-            Item("Rusted Dagger", 1, stackable=False),
-            Item("Potion of Heal", 3, stackable=True),
-            Item("Potion of Armor", 1, stackable=True),
-            Item("Potion of Atack", 1, stackable=True),
-            Item("Water Flask", 1, stackable=True),
-            Item("Slime Core", 2, stackable=True),
-            Item("Sucubus Core", 1, stackable=True),
-            Item("Vial of Blood", 2,stackable=True)
+            Item("Bleeding Axe", 1),
+            Item("Leather Armor", 1),
+            Item("Rusted Dagger", 1),
+            Item("Potion of Heal", 3),
+            Item("Potion of Armor", 1),
+            Item("Potion of Atack", 1),
+            Item("Water Flask", 1),
+            Item("Slime Core", 2),
+            Item("Sucubus Core", 1),
+            Item("Vial of Blood", 2)
         ]
         self.inventory_open = False
         self.selected_item_index = 0
@@ -130,7 +146,7 @@ class Player:
         self.level += 1
         self.skill_points += 2
         print(f"Awans! Poziom {self.level}.\nMasz {self.skill_points} punktów umiejętności.")
-        self.experience_to_next = int(self.experience_to_next * 1.2)
+        self.experience_to_next = int(100 * (1.2 ** self.level))
 
     def allocate_skill_point(self, stat, points=1):
         if self.skill_points < points:
@@ -231,7 +247,7 @@ class Player:
             return
         item = self.inventory[index]
 
-        weapons = {"Rusted Dagger": 1, "Fire Sword": 5, "Greatsword": 7, "Bleeding Axe": 1, "Cyklop's Club": 8}
+        weapons = {"Rusted Dagger": 1, "Fire Sword": 5, "Greatsword": 7, "Bleeding Axe": 1, "Cyklop's Club": 8, "Poison Dagger": 4}
         armors = {"Leather Armor": 3, "Iron Armor": 5}
 
         if item.name in ["Potion of Heal", "Potion of Armor", "Potion of Atack"]:
@@ -296,17 +312,18 @@ class Player:
             print("Niepoprawny przepis")
             return
         required_items = CRAFTING_RECIPES[selected_recipe]
-        for item, amount in required_items.items():
-            if sum(item.quantity for item in self.inventory if item.name == item) < amount:
+        for ingredient, amount in required_items.items():
+            if sum(inv_item.quantity for inv_item in self.inventory if inv_item.name == ingredient) < amount:
                 print("Brak wymaganych składników")
                 return
-        for item, amount in required_items.items():
-            for i in range(amount):
+        for ingredient, amount in required_items.items():
+            for _ in range(amount):
                 for inv_item in self.inventory:
-                    if inv_item.name == item:
+                    if inv_item.name == ingredient:
                         self.inventory.remove(inv_item)
                         break
-        self.add_item(Item(selected_recipe, 1, stackable=False))
+        #stackable = ITEM_PROPERTIES.get(selected_recipe, {}).get("stackable", False)
+        self.add_item(Item(selected_recipe, 1))
         print(f"Stworzono {selected_recipe}")
 
     def draw_crafting_ui(self, screen):
@@ -336,6 +353,9 @@ class Player:
             screen.blit(no_items_text, (panel_rect.x + 40, start_y))
             pygame.display.flip()
             return
+        
+        if self.crafting_selected_index >= len(craftable_items):
+            self.crafting_selected_index = 0
 
         # Rysujemy listę dostępnych przepisów (lewa strona panelu)
         for i, recipe in enumerate(craftable_items):
@@ -396,6 +416,11 @@ class Player:
                 self.hp -= 2
             elif effect == "burn":
                 self.hp -= 5
+            elif effect == 'fear':
+                battle_system.set_battle_message("Strach paralizuje cie na 1 ture!")
+                self.status_effects['fear'] = (1, True)
+                self.stunned = True
+
             print(f"⚠️ Efekt {effect} – HP: {self.hp}/{self.max_hp}")
             new_turns = turns - 1
             if new_turns <= 0:
@@ -408,7 +433,7 @@ class Player:
         self.effects_processed = True
 
 class Enemy:
-    def __init__(self, x, y, enemy_type):
+    def __init__(self, x, y, enemy_type, difficulty_scale):
         self.x = x
         self.y = y
         self.width = 40
@@ -416,7 +441,7 @@ class Enemy:
         self.status_effects = {}
         enemy_stats = {
          "Slime": {
-            "hp": 15, "attack": 2,
+            "base_hp": 15, "base_attack": 2,
             "base_loot_chance": 50,  # Ogólna szansa na loot (50%)
             "loot_table": {
                 "Slime Goo": 60,  # Szansa na wydropienie tego przedmiotu (60% w ramach puli)
@@ -425,7 +450,7 @@ class Enemy:
             }
             },
         "Goblin": {
-            "hp": 20, "attack": 4,
+            "base_hp": 20, "base_attack": 4,
             "base_loot_chance": 70,  # Goblin ma większą szansę na drop
             "loot_table": {
                 "Rusted Dagger": 40,
@@ -434,7 +459,7 @@ class Enemy:
             }
         },
         "Skeleton": {
-            "hp": 25, "attack": 6,
+            "base_hp": 25, "base_attack": 6,
             "base_loot_chance": 60,
             "loot_table": {
                 "Bone": 50,
@@ -443,7 +468,7 @@ class Enemy:
             }
         },
         "Cyklop": {
-            "hp": 60, "attack": 2,
+            "base_hp": 60, "base_attack": 2,
             "base_loot_chance": 50,
             "loot_table": {
                 "Bone": 60,
@@ -452,12 +477,29 @@ class Enemy:
         }
         },
         "Sucubus": {
-            "hp": 45, "attack": 6,
+            "base_hp": 45, "base_attack": 6,
             "base_loot_chance": 50,
             "loot_table": {
                 "Part of Wing": 50,
                 "Vial of blood": 30,
                 "Sucubus Core": 20
+        }
+        },
+        "Rat": {
+            "base_hp": 10, "base_attack": 2,
+            "base_loot_chance": 50,
+            "loot_table": {
+                "Rat's Tail": 50,
+                "Rat's Claw": 30,
+                "Rat's Core": 20
+        }
+        },
+        "Ghost": {
+            "base_hp": 20, "base_attack": 5,
+            "base_loot_chance": 20,
+            "loot_table": {
+                "Ghost's Tear": 60,
+                "Ghost Core": 40
         }
         }
         }
@@ -466,12 +508,13 @@ class Enemy:
             "Skeleton": {"bleed": True},
             "Goblin": {},
             "Cyklop": {},
-            "Sucubus": {"bleed": True}
+            "Sucubus": {"bleed": True},
+            "Rat's": {"poison": True}
         }.get(enemy_type, {})
         self.type = enemy_type
-        self.hp = enemy_stats[enemy_type]["hp"]
+        self.hp = enemy_stats[enemy_type]["base_hp"] + (difficulty_scale * 2)
         self.max_hp = self.hp
-        self.attack = enemy_stats[enemy_type]["attack"]
+        self.attack = enemy_stats[enemy_type]["base_attack"] + (difficulty_scale)
         self.loot_table = enemy_stats[enemy_type]["loot_table"]
         self.base_loot_chance = enemy_stats[enemy_type].get("base_loot_chance", 100)  # Jeśli brak, domyślnie 100%
 
@@ -713,6 +756,12 @@ class BattleSystem:
 
     def execute_action(self, player):
         selected_action = self.battle_options[self.selected_option]
+        if player.stunned:
+            self.set_battle_message("Masz Stuna xd")
+            player.stunned = False
+            self.turn = "enemies"
+            return
+        
         if selected_action == "Atak":
             target = self.current_enemies[self.selected_enemy]
             target.hp -= player.attack
@@ -787,7 +836,7 @@ class BattleSystem:
             player.hp -= damage
             self.set_battle_message(f"⚔️ {enemy.type} zadaje {damage} dmg!")
             if random.random() < 0.2:
-                possible_effects = {"Slime": "poison", "Skeleton": "bleed"}
+                possible_effects = {"Slime": "poison", "Skeleton": "bleed","Rat": "poison","Ghost" : "fear"}
                 effect = possible_effects.get(enemy.type)
                 if effect:
                     player.apply_status_effect(effect, turns=3)
@@ -844,7 +893,8 @@ class Map:
                     enemy_type = random.choice(["Slime", "Goblin", "Skeleton"])
                     enemy_x = x + random.randint(20, self.room_width - 60)
                     enemy_y = y + random.randint(20, self.room_height - 60)
-                    self.enemies.append(Enemy(enemy_x, enemy_y, enemy_type))
+                    difficulty_scale = self.cleared_enemy_rooms
+                    self.enemies.append(Enemy(enemy_x, enemy_y, enemy_type, difficulty_scale))
         center_x = (screen_width - self.room_width) // 2
         center_y = 50
         self.rooms.append(Room(center_x, center_y, self.room_width, self.room_height, 'crafting'))
