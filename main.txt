@@ -106,6 +106,9 @@ class Player:
         self.experience = 0
         self.experience_to_next = 100
         self.skill_points = 0
+        self.hp_allocated = 0
+        self.attack_allocated = 0
+        self.defense_allocated = 0
 
         # Ekwipunek – lista obiektów Item
         self.inventory = [
@@ -156,10 +159,13 @@ class Player:
         if stat.lower() == "hp":
             self.max_hp += 10 * points
             self.hp += 10 * points
+            self.hp_allocated += points
         elif stat.lower() == "attack":
             self.base_attack += 1 * points
+            self.attack_allocated += points
         elif stat.lower() == "defense":
             self.base_defense += 1 * points
+            self.defense_allocated += points
         print(f"Przydzielono {points} punkt(y) do {stat}.")
 
     def add_item(self, new_item):
@@ -332,51 +338,67 @@ class Player:
         overlay.set_alpha(200)
         overlay.fill((0, 0, 0))
         screen.blit(overlay, (0, 0))
-
+        
         # Panel główny craftingu
         panel_rect = pygame.Rect(500, 300, 600, 400)
         pygame.draw.rect(screen, (50, 50, 50), panel_rect)
         pygame.draw.rect(screen, (200, 200, 200), panel_rect, 5)
 
-        font = pygame.font.Font(None, 48)
-        title = font.render("Crafting Menu", True, WHITE)
+        # Tytuł panelu
+        font_title = pygame.font.Font(None, 48)
+        title = font_title.render("Crafting Menu", True, WHITE)
         screen.blit(title, (panel_rect.x + 20, panel_rect.y + 20))
 
         font_small = pygame.font.Font(None, 36)
         start_y = panel_rect.y + 80
 
-        # Pobierz listę przepisów, które gracz może wykonać
-        craftable_items = self.get_craftable_items()
+        # Przygotowanie listy receptur:
+        all_recipes = list(CRAFTING_RECIPES.keys())
+        craftable_list = []
+        not_craftable_list = []
+        for recipe in all_recipes:
+            # Sprawdzenie, czy gracz ma wszystkie wymagane składniki:
+            can_craft = all(
+                sum(item.quantity for item in self.inventory if item.name == req_item) >= amount
+                for req_item, amount in CRAFTING_RECIPES[recipe].items()
+            )
+            if can_craft:
+                craftable_list.append(recipe)
+            else:
+                not_craftable_list.append(recipe)
+        # Ostatecznie:
+        sorted_recipes = craftable_list + not_craftable_list
 
-        if not craftable_items:
-            no_items_text = font_small.render("Brak dostępnych przedmiotów do craftingu", True, (255, 50, 50))
-            screen.blit(no_items_text, (panel_rect.x + 40, start_y))
-            pygame.display.flip()
-            return
-        
-        if self.crafting_selected_index >= len(craftable_items):
+        # Jeśli zaznaczony indeks jest poza zakresem – resetujemy
+        if self.crafting_selected_index >= len(sorted_recipes):
             self.crafting_selected_index = 0
 
-        # Rysujemy listę dostępnych przepisów (lewa strona panelu)
-        for i, recipe in enumerate(craftable_items):
-            color = (255, 255, 0) if i == self.crafting_selected_index else WHITE
+        # Lewy panel – lista wszystkich receptur:
+        for i, recipe in enumerate(sorted_recipes):
+            # Ustalanie koloru: jeśli można craftować – biały (lub żółty dla zaznaczonego), w przeciwnym razie szary.
+            can_craft = (recipe in craftable_list)
+            if i == self.crafting_selected_index:
+                color = (255, 255, 0) if can_craft else (100, 100, 100)
+            else:
+                color = (255, 255, 255) if can_craft else (128, 128, 128)
+                
             recipe_text = font_small.render(recipe, True, color)
+            # Pozycjonujemy listę z odstępem 40 pikseli między kolejnymi wpisami.
             screen.blit(recipe_text, (panel_rect.x + 40, start_y + i * 40))
-
-        # Pobieramy aktualnie wybrany przepis
-        selected_recipe = craftable_items[self.crafting_selected_index]
-        required_items = CRAFTING_RECIPES[selected_recipe]
-
-        # Rysujemy tytuł i składniki dla wybranego przepisu (prawa strona panelu)
-        req_title = font_small.render("Wymagane składniki:", True, WHITE)
-        screen.blit(req_title, (panel_rect.x + 320, start_y))
+        
+        # Prawy panel – szczegóły wybranej receptury:
+        selected_recipe = sorted_recipes[self.crafting_selected_index]
+        details_title = font_small.render("Wymagane składniki:", True, WHITE)
+        screen.blit(details_title, (panel_rect.x + 320, start_y))
+        
+        # Iterujemy przez wszystkie składniki dla wybranego przepisu:
         y_offset = start_y + 40
-        for req_item, amount in required_items.items():
+        for req_item, amount in CRAFTING_RECIPES[selected_recipe].items():
             owned = sum(item.quantity for item in self.inventory if item.name == req_item)
-            # Zielony, jeśli mamy wystarczająco, czerwony, gdy nie:
+            # Jeśli ilość posiadanych składników >= wymaganej – zielony, inaczej czerwony.
             req_color = (0, 255, 0) if owned >= amount else (255, 50, 50)
-            req_text = font_small.render(f"{req_item}: {owned}/{amount}", True, req_color)
-            screen.blit(req_text, (panel_rect.x + 320, y_offset))
+            ingredient_text = font_small.render(f"{req_item}: {owned}/{amount}", True, req_color)
+            screen.blit(ingredient_text, (panel_rect.x + 320, y_offset))
             y_offset += 30
 
         pygame.display.flip()
@@ -417,7 +439,7 @@ class Player:
             elif effect == "burn":
                 self.hp -= 5
             elif effect == 'fear':
-                battle_system.set_battle_message("Strach paralizuje cie na 1 ture!")
+                battle_system.set_battle_message("Strach paralizuje cie!")
                 self.status_effects['fear'] = (1, True)
                 self.stunned = True
 
@@ -566,35 +588,66 @@ class Enemy:
             del self.status_effects[effect]
             print(f"✅ {effect} wore off!")
 
+
     def draw_health_bar(self, screen, is_selected=False):
-        bar_width = 50
+        bar_width = self.width
         bar_height = 5
         health_ratio = self.hp / self.max_hp
-        bar_color = (255, 0, 0) if health_ratio < 0.3 else (255, 255, 0) if health_ratio < 0.6 else (0, 255, 0)
-        pygame.draw.rect(screen, (50, 50, 50), (self.x, self.y - 10, bar_width, bar_height))
-        pygame.draw.rect(screen, bar_color, (self.x, self.y - 10, bar_width * health_ratio, bar_height))
+        # Ustal pozycję health baru – poniżej nazwy
+        bar_x = self.x
+        bar_y = self.y + self.height + 20 # Ustaw pasek zdrowia 15 pikseli nad obiektem przeciwnika
+
+        # Rysujemy tło paska zdrowia
+        pygame.draw.rect(screen, (50, 50, 50), (bar_x, bar_y, bar_width, bar_height))
+
+        # Określamy kolor paska
+        if health_ratio < 0.3:
+            bar_color = (255, 0, 0)
+        elif health_ratio < 0.6:
+            bar_color = (255, 255, 0)
+        else:
+            bar_color = (0, 255, 0)
+
+        pygame.draw.rect(screen, bar_color, (bar_x, bar_y, bar_width * health_ratio, bar_height))
+
+        # Opcjonalnie – wyświetlamy tekst HP powyżej paska (ale pod nazwą)
         font = pygame.font.Font(None, 20)
         hp_text = font.render(f"{self.hp}/{self.max_hp}", True, (255, 255, 255))
-        screen.blit(hp_text, (self.x, self.y - 25))
+        screen.blit(hp_text, (bar_x, bar_y - 20))
+
         if is_selected:
             overlay_color = (255, 255, 255, 100)
             overlay_surface = pygame.Surface((self.width + 10, self.height + 10), pygame.SRCALPHA)
             pygame.draw.rect(overlay_surface, overlay_color, (0, 0, self.width + 10, self.height + 10), 3)
             screen.blit(overlay_surface, (self.x - 5, self.y - 5))
 
+    def draw(self, screen):
+        # Rysujemy reprezentację przeciwnika (prostokąt)
+        pygame.draw.rect(screen, (255, 0, 0), (self.x, self.y, self.width, self.height))
+        
+        # Renderujemy nazwę przeciwnika – umieszczamy ją wyżej niż health bar
+        font = pygame.font.Font(None, 24)
+        name_text = font.render(self.type, True, (255, 255, 255))
+        # Ustal pozycję nazwy – np. 40 pikseli nad górną krawędzią przeciwnika
+        name_rect = name_text.get_rect(center=(self.x + self.width // 2, self.y - 10))
+        screen.blit(name_text, name_rect)
+
+        # Rysujemy pasek zdrowia
+        self.draw_health_bar(screen)
+
+        # Rysujemy efekty statusowe
+        self.draw_status_effects(screen)
+
     def draw_status_effects(self, screen):
         if self.status_effects:
             font = pygame.font.Font(None, 20)
-            x_offset = 0
-            y_position = self.y + self.height + 5
+            x_position = self.x + self.width + 5
+            y_position = self.y
             for effect, (turns, ready) in self.status_effects.items():
                 effect_text = font.render(f"{effect} ({turns})", True, (255, 255, 255))
-                screen.blit(effect_text, (self.x + x_offset, y_position))
-                x_offset += effect_text.get_width() + 5
+                screen.blit(effect_text, (x_position,y_position))
+                y_position += effect_text.get_height() + 2
 
-    def draw(self, screen):
-        pygame.draw.rect(screen, (255, 0, 0), (self.x, self.y, self.width, self.height))
-        self.draw_status_effects(screen)
 
     def is_alive(self):
         return self.hp > 0
@@ -629,33 +682,60 @@ class Room:
             return True
         return False
 
-def draw_leveling_ui(screen, player, selected_index):
-    # Rysowanie półprzezroczystego tła
-    overlay = pygame.Surface((screen_width, screen_height))
-    overlay.set_alpha(200)
-    #overlay.fill((0, 0, 0))
-    screen.blit(overlay, (0, 0))
-    
-    # Panel centralny
-    panel_rect = pygame.Rect(500, 300, 600, 400)
-    pygame.draw.rect(screen, (50, 50, 50), panel_rect)
-    pygame.draw.rect(screen, (200, 200, 200), panel_rect, 5)
-    
-    font = pygame.font.Font(None, 48)
-    title = font.render("Allocate Skill Points", True, WHITE)
-    screen.blit(title, (panel_rect.x + 20, panel_rect.y + 20))
-    
-    font_small = pygame.font.Font(None, 36)
-    points_text = font_small.render(f"Available Points: {player.skill_points}", True, WHITE)
-    screen.blit(points_text, (panel_rect.x + 20, panel_rect.y + 80))
-    
-    options = leveling_options
-    start_y = panel_rect.y + 140
-    for i, option in enumerate(options):
-        color = (255, 255, 0) if i == selected_index else WHITE
-        option_text = font_small.render(option, True, color)
-        screen.blit(option_text, (panel_rect.x + 40, start_y + i * 40))
-    # Rysowanie odbywa się w głównej pętli; flip wykonujemy raz na końcu
+    def draw_leveling_ui(screen, player, selected_index):
+        # Rysowanie półprzezroczystego tła
+        overlay = pygame.Surface((screen_width, screen_height))
+        overlay.set_alpha(200)
+        overlay.fill((0, 0, 0))
+        screen.blit(overlay, (0, 0))
+        
+        # Panel centralny
+        panel_rect = pygame.Rect(500, 300, 600, 400)
+        pygame.draw.rect(screen, (50, 50, 50), panel_rect)
+        pygame.draw.rect(screen, (200, 200, 200), panel_rect, 5)
+        
+        # Tytuł panelu
+        font_title = pygame.font.Font(None, 48)
+        title = font_title.render("Allocate Skill Points", True, WHITE)
+        screen.blit(title, (panel_rect.x + 20, panel_rect.y + 20))
+        
+        font_small = pygame.font.Font(None, 36)
+        
+        # Wyświetlenie podstawowych statystyk
+        level_text = font_small.render(f"Level: {player.level}", True, WHITE)
+        screen.blit(level_text, (panel_rect.x + 20, panel_rect.y + 70))
+        
+        available_text = font_small.render(f"Available Points: {player.skill_points}", True, WHITE)
+        screen.blit(available_text, (panel_rect.x + 20, panel_rect.y + 110))
+        
+        # Wyświetlenie przydzielonych punktów do poszczególnych statystyk
+        hp_allocated_text = font_small.render(f"HP Points: {player.hp_allocated}", True, WHITE)
+        screen.blit(hp_allocated_text, (panel_rect.x + 20, panel_rect.y + 150))
+        
+        attack_allocated_text = font_small.render(f"Attack Points: {player.attack_allocated}", True, WHITE)
+        screen.blit(attack_allocated_text, (panel_rect.x + 20, panel_rect.y + 190))
+        
+        defense_allocated_text = font_small.render(f"Defense Points: {player.defense_allocated}", True, WHITE)
+        screen.blit(defense_allocated_text, (panel_rect.x + 20, panel_rect.y + 230))
+        
+        # Dodatkowe statystyki gracza (np. aktualne wartości)
+        hp_text = font_small.render(f"HP: {player.hp}/{player.max_hp}", True, WHITE)
+        screen.blit(hp_text, (panel_rect.x + 20, panel_rect.y + 270))
+        
+        attack_text = font_small.render(f"Attack: {player.base_attack}", True, WHITE)
+        screen.blit(attack_text, (panel_rect.x + 20, panel_rect.y + 310))
+        
+        defense_text = font_small.render(f"Defense: {player.base_defense}", True, WHITE)
+        screen.blit(defense_text, (panel_rect.x + 20, panel_rect.y + 350))
+        
+        # Lista opcji levelowania (np. Increase HP, Increase Attack, Increase Defense, Exit)
+        options = leveling_options
+        start_y = panel_rect.y + 390
+        for i, option in enumerate(options):
+            color = (255, 255, 0) if i == selected_index else WHITE
+            option_text = font_small.render(option, True, color)
+            screen.blit(option_text, (panel_rect.x + 40, start_y + i * 40))
+        # Flip wykonywany jest w głównej pętli
 
 class BattleSystem:
     def __init__(self):
@@ -890,7 +970,7 @@ class Map:
             if room.room_type == "enemy":
                 num_enemies = 1
                 for _ in range(num_enemies):
-                    enemy_type = random.choice(["Slime", "Goblin", "Skeleton"])
+                    enemy_type = random.choice(["Slime", "Goblin", "Skeleton","Rat","Sucubus","Cyklop","Ghost"])
                     enemy_x = x + random.randint(20, self.room_width - 60)
                     enemy_y = y + random.randint(20, self.room_height - 60)
                     difficulty_scale = self.cleared_enemy_rooms
@@ -1016,16 +1096,35 @@ while running:
                 player.crafting_open = not player.crafting_open
                 player.crafting_selected_index = 0
 
+        # Obsługa craftingu – zastąp dotychczasową logikę poniższym fragmentem:
         if player.crafting_open and event.type == pygame.KEYDOWN:
-            craftable_items = player.get_craftable_items()
-            if craftable_items:
-                if event.key == pygame.K_UP:
-                    player.crafting_selected_index = (player.crafting_selected_index - 1) % len(craftable_items)
-                elif event.key == pygame.K_DOWN:
-                    player.crafting_selected_index = (player.crafting_selected_index + 1) % len(craftable_items)
-                elif event.key == pygame.K_RETURN and craftable_items:
-                    selected_recipe = craftable_items[player.crafting_selected_index]
+            # Oblicz wszystkie receptury, podzielone na te craftowalne i niecraftowalne:
+            all_recipes = list(CRAFTING_RECIPES.keys())
+            craftable_list = []
+            not_craftable_list = []
+            for recipe in all_recipes:
+                can_craft = all(
+                    sum(item.quantity for item in player.inventory if item.name == req_item) >= amount
+                    for req_item, amount in CRAFTING_RECIPES[recipe].items()
+                )
+                if can_craft:
+                    craftable_list.append(recipe)
+                else:
+                    not_craftable_list.append(recipe)
+            sorted_recipes = craftable_list + not_craftable_list
+
+            # Aktualizujemy indeks zaznaczenia przy naciskaniu klawiszy
+            if event.key == pygame.K_UP:
+                player.crafting_selected_index = (player.crafting_selected_index - 1) % len(sorted_recipes)
+            elif event.key == pygame.K_DOWN:
+                player.crafting_selected_index = (player.crafting_selected_index + 1) % len(sorted_recipes)
+            elif event.key == pygame.K_RETURN:
+                selected_recipe = sorted_recipes[player.crafting_selected_index]
+                # Sprawdzamy, czy receptura jest craftowalna – tylko wtedy wykonujemy craft
+                if selected_recipe in craftable_list:
                     player.craft_item(selected_recipe)
+                else:
+                    print("Brak wymaganych składników do zrobienia tego przedmiotu!")
             elif event.key == pygame.K_ESCAPE:
                 player.crafting_open = False
 
