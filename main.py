@@ -159,10 +159,10 @@ class Player:
 
         # Statystyki walki
         self.hp = 100
-        self.max_hp = 10
+        self.max_hp = 100
         self.attack = 10
-        self.base_attack = 100
-        self.max_attack = 99
+        self.base_attack = 1000
+        self.max_attack =99
         self.defense = 5
         self.base_defense = 5
         self.max_defense = 10
@@ -198,7 +198,8 @@ class Player:
         self.crafting_selected_index = 0
 
         # Obraz postaci – upewnij się, że "player.png" znajduje się w folderze projektu
-        self.player_image = pygame.image.load("player.png")
+        self.player_image = pygame.image.load(r'/home/Torochh/Magazyn/git/GitHub/It-s-not-that-easy/player.png' \
+        '')
         self.player_image = pygame.transform.scale(self.player_image, (100, 100))
         self.equipped_weapon = None
         self.equipped_armor = None
