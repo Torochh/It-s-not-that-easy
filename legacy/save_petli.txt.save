@@ -1,0 +1,78 @@
+running = True
+df_position = (960, 540)
+battle_system = BattleSystem()
+
+while running:
+        for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                        running = False
+
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
+                        player.toggle_inventory()
+
+                if player.inventory_open:
+                        player.handle_inventory_input(event)
+
+                if game_state == "inside_room" and event.type == pygame.KEYDOWN:
+                        if event.key == pygame.K_ESCAPE:
+                                print("Wychodzenie z pokoju...")
+                                mapa.reset_map()
+                                game_state = "exploring"
+                                player.x, player.y = df_position
+
+                if battle_system.game_state == "fighting":
+                        battle_system.handle_battle_input(event, player)
+
+        if battle_system.game_state == "fighting":
+                for enemy in battle_system.current_enemies:
+                        enemy.draw(screen)
+                battle_system.draw_battle_ui(screen)
+                battle_system.draw_battle_message(screen)
+
+        if battle_system.turn == "enemies":
+                battle_system.enemy_turn(player)
+
+        else:
+                # Normalna eksploracja
+                mapa.draw(screen)
+                player.draw(screen)
+
+        if player.inventory_open:
+                player.draw_inventory(screen)
+                pygame.display.flip()
+                continue
+
+        screen.fill(BLACK)
+        mapa.draw(screen)
+        player.draw(screen)
+
+        if game_state == "inside_room":
+                screen.fill((150, 0, 0))
+                pygame.display.flip()
+                continue
+
+        if game_state == "exploring":
+                keys = pygame.key.get_pressed()
+                player.move(keys)
+
+                for room in mapa.rooms:
+                        if room.check_collision(player):
+                                print("Wejście do pokoju!")
+
+                        if room.room_type == "enemy":
+                                print("⚔️ Rozpoczyna się walka!")
+
+                # Pobieramy przeciwników z tego pokoju
+                                enemies_in_room = [enemy for enemy in mapa.enemies if room.x <= enemy.x <= room.x + r>
+
+                                if enemies_in_room:  # Jeśli są przeciwnicy, zaczynamy walkę
+                                        battle_system.start_battle(enemies_in_room)
+                                        game_state = "fighting"  # Ustawiamy tryb walki
+                                else:
+                                        print("❌ Błąd: Brak przeciwników w pokoju enemy!")
+
+                        else:
+                                game_state = "inside_room"  # Jeśli to nie enemy, po prostu wchodzimy
+                                current_room = room
+
+        pygame.display.flip()
