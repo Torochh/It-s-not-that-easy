@@ -4,10 +4,24 @@
 import argparse
 import sys
 
-from game.ui import COLOR_MODES, run_app
-
 
 def main() -> int:
+    try:
+        from game.ui import COLOR_MODES, run_app
+    except ModuleNotFoundError as exc:
+        if "_curses" in str(exc) or "curses" in str(exc):
+            print(
+                "Brak modułu 'curses' (na Windowsie nie jest wbudowany w Pythona).\n"
+                "Zainstaluj go jedną komendą:\n"
+                "    pip install windows-curses\n"
+                "albo:\n"
+                "    pip install -r requirements.txt\n"
+                "Następnie uruchom ponownie: python main.py",
+                file=sys.stderr,
+            )
+            return 1
+        raise
+
     parser = argparse.ArgumentParser(description="It's Not That Easy — Terminal Roguelike RPG")
     parser.add_argument(
         "--colors",

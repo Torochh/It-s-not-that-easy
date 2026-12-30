@@ -17,21 +17,50 @@ from pathlib import Path
 
 import fcntl
 
-from game.art import SPRITES
+from game.art import ITEM_GLYPHS, ITEM_ICONS, SPRITES
 from game.combat import CombatSession, create_room_combat
-from game.data import BOSS_TIERS, CRAFTING_RECIPES, ENEMIES, ITEMS, MYTHIC_DROP_IDS, SLOTS, WORLD_BOSSES
+from game.data import (
+    ACHIEVEMENTS,
+    BOSS_TIERS,
+    CRAFTING_RECIPES,
+    DIFFICULTIES,
+    ENEMIES,
+    HERO_CLASSES,
+    ITEM_SETS,
+    ITEMS,
+    MYTHIC_DROP_IDS,
+    RELICS,
+    SLOTS,
+    WORLD_BOSSES,
+    get_all_enemy_defs,
+)
 from game.dungeon import DungeonFloor
 from game.economy import (
     ROULETTE_MAX_SPINS_PER_FLOOR,
+    SHOP_FILTERS,
     buy_item,
     consult_eight_ball,
+    get_shop_catalog,
     open_treasure_room,
     resolve_mystery_event,
+    roll_relic_choices,
     sell_item,
+    sell_other_class_gear,
     spin_roulette,
 )
+from game.story import build_intro_cutscene, build_victory_cutscene, get_boss_intro, get_floor_cutscene
 from game.models import EnemyInstance, Player, compare_equipment
-from game.save import list_saves, load_game, load_hall_of_fame, record_hall_of_fame, save_game
+from game.save import (
+    evaluate_player_achievements,
+    list_saves,
+    load_codex,
+    load_game,
+    load_hall_of_fame,
+    record_enemy_kills,
+    record_hall_of_fame,
+    save_game,
+    unlock_achievement,
+)
 
 
 class TestDataIntegrity(unittest.TestCase):
@@ -50,16 +79,43 @@ class TestDataIntegrity(unittest.TestCase):
 
         for edef in all_defs:
             self.assertIn(edef.art_key, SPRITES, f"Missing sprite for {edef.id}: {edef.art_key}")
+            self.assertTrue(edef.desc.strip(), f"Missing description on enemy {edef.id}")
             for loot_id, weight in edef.loot_table.items():
                 self.assertIn(loot_id, ITEMS, f"Invalid loot item {loot_id} on {edef.id}")
                 self.assertGreater(weight, 0)
+            for gear_id, weight in edef.gear_drop_table.items():
+                self.assertIn(gear_id, ITEMS, f"Invalid gear drop {gear_id} on {edef.id}")
+                self.assertGreater(weight, 0)
+        self.assertGreaterEqual(len(ENEMIES), 20)
 
-    def test_equipment_slots_valid(self) -> None:
+    def test_equipment_slots_and_icons_valid(self) -> None:
         for item in ITEMS.values():
+            self.assertTrue(item.desc.strip(), f"Missing description on item {item.id}")
+            self.assertIn(item.icon_key, ITEM_ICONS, f"Missing ASCII icon {item.icon_key} for {item.id}")
+            self.assertIn(item.icon_key, ITEM_GLYPHS, f"Missing glyph {item.icon_key} for {item.id}")
+            if item.allowed_class is not None:
+                self.assertIn(item.allowed_class, HERO_CLASSES, f"Invalid class on {item.id}")
             if item.category == "equipment":
                 self.assertIn(item.slot, SLOTS, f"Invalid slot on {item.id}")
                 self.assertFalse(item.stackable, f"Equipment {item.id} should not stack")
         self.assertGreaterEqual(len(MYTHIC_DROP_IDS), 6)
+        # Every class has at least 5 exclusive items
+        for cid in HERO_CLASSES:
+            excl = [it for it in ITEMS.values() if it.allowed_class == cid]
+            self.assertGreaterEqual(len(excl), 5, f"Class {cid} has fewer than 5 exclusive items")
+
+    def test_classes_and_sets_reference_valid_items(self) -> None:
+        self.assertEqual(len(HERO_CLASSES), 4)
+        for cdef in HERO_CLASSES.values():
+            for slot, iid in cdef.starting_equipped.items():
+                self.assertIn(slot, SLOTS)
+                self.assertIn(iid, ITEMS)
+            for iid in cdef.starting_items:
+                self.assertIn(iid, ITEMS)
+        for s in ITEM_SETS:
+            for mid in s.member_ids:
+                self.assertIn(mid, ITEMS, f"Invalid set member {mid} in {s.id}")
+        self.assertGreaterEqual(len(get_all_enemy_defs()), 25)
 
 
 class TestPlayerAndCrafting(unittest.TestCase):
@@ -94,7 +150,7 @@ class TestPlayerAndCrafting(unittest.TestCase):
         self.assertEqual(p.item_count("potion_heal"), 1)
 
     def test_equipment_comparison_deltas(self) -> None:
-        p = Player("Comparator")
+        p = Player("Comparator", hero_class="knight")
         # Starts with old_sword (ATK=6) and leather_armor (DEF=4, HP=15)
         cur, diffs = compare_equipment(p, ITEMS["war_axe"])
         self.assertIsNotNone(cur)
@@ -103,7 +159,6 @@ class TestPlayerAndCrafting(unittest.TestCase):
         diff_map = {lbl: (delta, sent) for lbl, delta, sent in diffs}
         self.assertEqual(diff_map["ATK"], ("+22", 1))
         self.assertEqual(diff_map["XP"], ("+20%", 1))
-        # Penalty increase is a negative sentiment (red warning)
         self.assertEqual(diff_map["Kara"], ("+20%", -1))
 
         # Empty slot comparison (helmet)
@@ -112,6 +167,156 @@ class TestPlayerAndCrafting(unittest.TestCase):
         diff_h_map = {lbl: (delta, sent) for lbl, delta, sent in diffs_h}
         self.assertEqual(diff_h_map["DEF"], ("+2", 1))
         self.assertEqual(diff_h_map["HP"], ("+10", 1))
+
+    def test_anvil_upgrades_and_set_bonuses(self) -> None:
+        p = Player("Smith", hero_class="knight")
+        p.gold = 5000
+        p.add_item("iron_ingot", 20)
+        atk_before = p.attack
+        # +1 and +2 have 100% success rate
+        ok1, _, lvl1 = p.upgrade_item("old_sword", rng=random.Random(1))
+        ok2, _, lvl2 = p.upgrade_item("old_sword", rng=random.Random(1))
+        self.assertTrue(ok1 and ok2)
+        self.assertEqual(lvl1, 1)
+        self.assertEqual(lvl2, 2)
+        self.assertGreater(p.attack, atk_before)
+        self.assertIn("+2", p.item_display_name("old_sword"))
+
+        # Activate Dragon Set (2+ Dragon pieces -> burn immunity & +14 ATK)
+        p.equipped["chest"] = "dragon_armor"
+        p.equipped["weapon"] = "dragon_scythe"
+        sets = p.active_sets()
+        self.assertTrue(any(s.id == "set_dragon" for s in sets))
+        self.assertIn("burn", p.immune_effects)
+        msg = p.apply_status("burn", 3)
+        self.assertNotIn("burn", p.status_effects)
+        self.assertIn("odporność", msg)
+
+    def test_all_four_class_skills_and_enemy_intents(self) -> None:
+        for cid in ("knight", "rogue", "berserker", "alchemist"):
+            p = Player(f"Hero_{cid}", hero_class=cid)
+            e1 = EnemyInstance(ENEMIES["cyclops"], floor=2)
+            e2 = EnemyInstance(ENEMIES["goblin"], floor=2)
+            session = CombatSession(p, [e1, e2], rng=random.Random(42))
+            # Intents populated for every enemy
+            for en in session.enemies:
+                kind, label = session.get_intent_label(en)
+                self.assertIn(kind, ("attack", "heavy", "status", "guard", "enrage"))
+                self.assertTrue(label)
+            ok = session.player_class_skill()
+            self.assertTrue(ok)
+            self.assertTrue(e1.hp < e1.max_hp or not e1.is_alive)
+            if session.state == "ongoing":
+                self.assertGreater(p.class_skill_cooldown, 0)
+
+    def test_class_equipment_restrictions_and_gear_drops(self) -> None:
+        knight = Player("SirTest", hero_class="knight")
+        knight.add_item("shadow_stiletto", 1)  # Rogue only
+        idx_rogue = next(i for i, e in enumerate(knight.inventory) if e.item_id == "shadow_stiletto")
+        ok, msg = knight.equip_from_inventory(idx_rogue)
+        self.assertFalse(ok)
+        self.assertIn("Łotrzyk", msg)
+
+        knight.add_item("crusader_halberd", 1)
+        knight.add_item("inquisition_pavise", 1)
+        idx_h = next(i for i, e in enumerate(knight.inventory) if e.item_id == "crusader_halberd")
+        self.assertTrue(knight.equip_from_inventory(idx_h)[0])
+        idx_p = next(i for i, e in enumerate(knight.inventory) if e.item_id == "inquisition_pavise")
+        self.assertTrue(knight.equip_from_inventory(idx_p)[0])
+        self.assertTrue(any(s.id == "set_knight_order" for s in knight.active_sets()))
+
+        # Boss gear drops work
+        boss = EnemyInstance(BOSS_TIERS[1][0], floor=1)
+        rng = random.Random(1)
+        drops = [boss.roll_gear_drop(player_class="knight", rng=rng) for _ in range(25)]
+        self.assertTrue(any(d in ITEMS for d in drops))
+
+    def test_sorting_filtering_relics_bounties_and_story(self) -> None:
+        # Backpack & shop sorting/filtering
+        p = Player("Sorter", hero_class="knight", difficulty="hard")
+        p.add_item("iron_ingot", 3)
+        p.add_item("shadow_stiletto", 1)  # Rogue only -> sorted after knight/universal gear
+        p.add_item("crusader_halberd", 1)  # Knight -> sorted first!
+        eq_idx = p.filtered_inventory_indices("equipment")
+        self.assertEqual(p.inventory[eq_idx[0]].item_id, "crusader_halberd")
+        self.assertEqual(p.inventory[eq_idx[-1]].item_id, "shadow_stiletto")
+
+        # Quick sell other-class gear
+        cnt, got_gold = sell_other_class_gear(p)
+        self.assertEqual(cnt, 1)
+        self.assertGreater(got_gold, 0)
+
+        # Shop filters all work and return sorted lists
+        for fkey, _ in SHOP_FILTERS:
+            cat = get_shop_catalog(p, filter_key=fkey)
+            if fkey == "class":
+                self.assertTrue(all(ITEMS[iid].allowed_class == "knight" for iid, _ in cat))
+            elif fkey == "material":
+                self.assertTrue(all(ITEMS[iid].category == "material" for iid, _ in cat))
+
+        # Boss Relics
+        choices = roll_relic_choices(p, count=3, rng=random.Random(2))
+        self.assertEqual(len(choices), 3)
+        atk_before = p.attack
+        ok, _ = p.grant_relic("relic_smith_blessing")
+        self.assertTrue(ok)
+        self.assertGreater(p.attack, atk_before)
+        p.grant_relic("relic_battle_will")
+        self.assertEqual(p.cooldown_reduction, 1)
+
+        # Floor bounty & serialization
+        df = DungeonFloor(2, rng=random.Random(5))
+        self.assertIsNotNone(df.bounty)
+        assert df.bounty is not None
+        df2 = DungeonFloor.from_dict(df.to_dict())
+        self.assertIsNotNone(df2.bounty)
+
+        # Boss Phase 2 & Combat Momentum
+        boss = EnemyInstance(BOSS_TIERS[1][0], floor=2, difficulty="hard")
+        p2 = Player("BossTester", hero_class="berserker", difficulty="hard")
+        p2.momentum = 100
+        sess = CombatSession(p2, [boss], is_boss_fight=True, rng=random.Random(9))
+        boss.hp = int(boss.max_hp * 0.40)
+        sess.player_attack()
+        # Momentum consumed to 0
+        self.assertEqual(p2.momentum, 0)
+        if boss.is_alive:
+            self.assertTrue(boss.phase2_triggered)
+
+        # Story cutscenes
+        intro = build_intro_cutscene("Hero", "rogue", "Łotrzyk")
+        self.assertTrue(intro.lines)
+        self.assertIsNotNone(get_floor_cutscene(8))
+        self.assertTrue(get_boss_intro("boss_evil_gemini", "Evil Gemini", "boss_admin", 8).lines)
+        self.assertTrue(build_victory_cutscene("Hero", "Łotrzyk", 10, 8).lines)
+
+    def test_codex_bestiary_and_achievements(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = Path(tmp)
+            achs = record_enemy_kills(["slime", "goblin", "boss_evil_gemini"], initial_pack_size=3, save_dir=sdir)
+            ach_ids = {a.id for a in achs}
+            self.assertIn("first_blood", ach_ids)
+            self.assertIn("pack_slayer", ach_ids)
+            self.assertIn("gemini_slayer", ach_ids)
+
+            p = Player("Achiever", hero_class="rogue")
+            p.floor = 5
+            p.bosses_slain = 1
+            p.roulette_balance = 600
+            p.item_upgrades["rusted_dagger"] = 5
+            p.equipped["helmet"] = "gemini_crown"
+            more = evaluate_player_achievements(p, save_dir=sdir)
+            more_ids = {a.id for a in more}
+            self.assertIn("boss_slayer", more_ids)
+            self.assertIn("deep_delver", more_ids)
+            self.assertIn("roulette_king", more_ids)
+            self.assertIn("master_smith", more_ids)
+            self.assertIn("mythic_finder", more_ids)
+
+            codex = load_codex(save_dir=sdir)
+            self.assertEqual(codex["bestiary"]["slime"], 1)  # type: ignore[index]
+            self.assertIsNotNone(unlock_achievement("eight_ball_fan", save_dir=sdir))
+            self.assertIsNone(unlock_achievement("eight_ball_fan", save_dir=sdir))
 
     def test_level_up_and_skill_points(self) -> None:
         p = Player("Hero")
@@ -326,15 +531,23 @@ class TestTUISmokePTY(unittest.TestCase):
 
         try:
             time.sleep(0.25)
-            # Menu: Enter -> New Game -> Enter accept default name -> In dungeon
+            # Menu: Enter -> New Game -> Enter accept default name -> Enter pick class -> Skip & close Prolog cutscene -> In dungeon
             send(b"\n", 0.2)
             send(b"\n", 0.2)
-            # Open Inventory -> close, Crafting -> close, Leveling -> close, Toggle colors -> Help -> close
+            send(b"\n", 0.25)
+            send(b" ", 0.2)
+            send(b"\n", 0.2)
+            # Open Inventory + cycle filter [F] -> close, Crafting + [F] -> close, Leveling -> close, Codex -> close, Toggle colors -> Help -> close
             send(b"i", 0.15)
+            send(b"f", 0.12)
             send(b"\x1b", 0.15)
             send(b"c", 0.15)
+            send(b"f", 0.12)
             send(b"\x1b", 0.15)
             send(b"l", 0.15)
+            send(b"\x1b", 0.15)
+            send(b"b", 0.15)
+            send(b"\t", 0.12)
             send(b"\x1b", 0.15)
             send(b"t", 0.12)
             send(b"t", 0.12)

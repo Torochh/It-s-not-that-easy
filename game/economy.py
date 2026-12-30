@@ -10,22 +10,104 @@ from game.data import (
     EIGHT_BALL_RESPONSES,
     ITEMS,
     MYTHIC_DROP_IDS,
+    RELICS,
     SHOP_ITEM_IDS,
+    SLOTS,
 )
 from game.models import Player, scaled_shop_price
+from game.story import LORE_FRAGMENTS
 
 
 ROULETTE_MAX_SPINS_PER_FLOOR = 10
 
+SHOP_FILTERS: Tuple[Tuple[str, str], ...] = (
+    ("all", "Wszystko"),
+    ("class", "Dla Klasy (*)"),
+    ("weapons", "Broń i Tarcze"),
+    ("armor", "Pancerz"),
+    ("consumable", "Mikstury"),
+    ("material", "Materiały"),
+)
 
-def get_shop_catalog(player: Player) -> List[Tuple[str, int]]:
-    """Returns list of (item_id, scaled_price) sorted by category and tier."""
-    cat_order = {"consumable": 0, "equipment": 1, "material": 2}
-    ids = sorted(
-        SHOP_ITEM_IDS,
-        key=lambda iid: (cat_order.get(ITEMS[iid].category, 9), ITEMS[iid].tier, ITEMS[iid].price),
-    )
-    return [(iid, scaled_shop_price(ITEMS[iid].price, player.level)) for iid in ids]
+INVENTORY_FILTERS: Tuple[Tuple[str, str], ...] = (
+    ("all", "Wszystko"),
+    ("equipment", "Ekwipunek"),
+    ("consumable", "Mikstury"),
+    ("material", "Materiały"),
+)
+
+
+def get_shop_catalog(player: Player, filter_key: str = "all") -> List[Tuple[str, int]]:
+    """Returns cleanly sorted & filtered list of (item_id, scaled_price)."""
+    eligible = [
+        iid
+        for iid in SHOP_ITEM_IDS
+        if ITEMS[iid].allowed_class is None or ITEMS[iid].allowed_class == player.hero_class
+    ]
+
+    def _matches(iid: str) -> bool:
+        it = ITEMS[iid]
+        if filter_key == "all":
+            return True
+        if filter_key == "class":
+            return it.allowed_class == player.hero_class
+        if filter_key == "weapons":
+            return it.category == "equipment" and it.slot in ("weapon", "shield")
+        if filter_key == "armor":
+            return it.category == "equipment" and it.slot in ("helmet", "chest", "gloves", "boots")
+        return it.category == filter_key
+
+    filtered = [iid for iid in eligible if _matches(iid)]
+
+    def _sort_key(iid: str) -> Tuple[int, int, int, int, str]:
+        it = ITEMS[iid]
+        # Clean grouping: Consumables -> Class gear -> Weapons/Shields -> Armor -> Materials
+        if it.category == "consumable":
+            group = 0
+            sub = 0
+        elif it.allowed_class == player.hero_class:
+            group = 1
+            sub = SLOTS.index(it.slot) if it.slot in SLOTS else 9
+        elif it.category == "equipment" and it.slot in ("weapon", "shield"):
+            group = 2
+            sub = 0 if it.slot == "weapon" else 1
+        elif it.category == "equipment":
+            group = 3
+            sub = SLOTS.index(it.slot) if it.slot in SLOTS else 9
+        else:
+            group = 4
+            sub = 0
+        return (group, sub, it.tier, it.price, it.name.lower())
+
+    filtered.sort(key=_sort_key)
+    return [(iid, scaled_shop_price(ITEMS[iid].price, player.level)) for iid in filtered]
+
+
+def sell_other_class_gear(player: Player) -> Tuple[int, int]:
+    """Quickly sell all equipment in backpack locked to other classes. Returns (count, total_gold)."""
+    sold_count = 0
+    total_gold = 0
+    kept = []
+    for entry in player.inventory:
+        it = entry.item
+        if it.category == "equipment" and it.allowed_class and it.allowed_class != player.hero_class:
+            sold_count += entry.quantity
+            total_gold += sell_price(it.id) * entry.quantity
+        else:
+            kept.append(entry)
+    player.inventory = kept
+    player.gold += total_gold
+    return sold_count, total_gold
+
+
+def roll_relic_choices(
+    player: Player, count: int = 3, rng: Optional[random.Random] = None
+) -> List[str]:
+    r = rng or random.Random()
+    pool = [rid for rid in RELICS.keys() if rid not in player.relics]
+    if not pool:
+        pool = list(RELICS.keys())
+    return r.sample(pool, k=min(count, len(pool)))
 
 
 def buy_item(player: Player, item_id: str) -> Tuple[bool, str]:
@@ -137,13 +219,26 @@ def open_treasure_room(
     gained_gold = player.gain_gold(base_gold)
     lines = [f"Otwierasz masywną skrzynię i znajdujesz +{gained_gold} Złota!"]
 
-    # Bonus item roll
+    # Bonus item roll (can include class-specific equipment!)
     roll = r.random()
     if roll < 0.06 and player.floor >= 2 and MYTHIC_DROP_IDS:
         item_id = r.choice(MYTHIC_DROP_IDS)
         player.add_item(item_id, 1)
         lines.append(f"NIESAMOWITE! W podwójnym dnie lśni MITYK: {ITEMS[item_id].name}!")
-    elif roll < 0.45:
+    elif roll < 0.30:
+        class_pool = [
+            iid
+            for iid, it in ITEMS.items()
+            if it.allowed_class == player.hero_class and it.tier <= min(4, player.floor + 1)
+        ]
+        if class_pool:
+            item_id = r.choice(class_pool)
+            player.add_item(item_id, 1)
+            lines.append(f"Wyjątkowe znalezisko dla Twojej klasy: {ITEMS[item_id].name}!")
+        else:
+            player.add_item("potion_heal", 2)
+            lines.append("Dodatkowo zdobywasz: Mikstura Leczenia x2!")
+    elif roll < 0.65:
         pool = [
             iid
             for iid, it in ITEMS.items()
@@ -159,6 +254,10 @@ def open_treasure_room(
         qty = r.randint(2, 3)
         player.add_item(item_id, qty)
         lines.append(f"Wewnątrz były materiały kowalskie: {ITEMS[item_id].name} x{qty}!")
+
+    if r.random() < 0.45 and LORE_FRAGMENTS:
+        lines.append("")
+        lines.append(r.choice(LORE_FRAGMENTS))
 
     return "SKARBIEC LOCHÓW", lines
 

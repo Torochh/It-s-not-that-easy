@@ -1,4 +1,4 @@
-"""JSON Save/Load (3 slots + autosave) and local Hall of Fame leaderboard."""
+"""JSON Save/Load (3 slots + autosave), Hall of Fame, and Bestiary/Achievements Codex."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from game.data import ACHIEVEMENTS, HERO_CLASSES, ITEMS, AchievementDef
 from game.dungeon import DungeonFloor
-from game.models import Player
+from game.models import MAX_UPGRADE_LEVEL, Player
 
 
 DEFAULT_SAVE_DIR = Path(__file__).resolve().parent.parent / "saves"
@@ -22,6 +23,10 @@ def _hof_path(save_dir: Path = DEFAULT_SAVE_DIR) -> Path:
     return save_dir / "hall_of_fame.json"
 
 
+def _codex_path(save_dir: Path = DEFAULT_SAVE_DIR) -> Path:
+    return save_dir / "codex.json"
+
+
 def save_game(
     slot: int,
     player: Player,
@@ -30,7 +35,7 @@ def save_game(
 ) -> Path:
     save_dir.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": 2,
+        "version": 3,
         "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "player": player.to_dict(),
         "dungeon": dungeon.to_dict(),
@@ -67,10 +72,13 @@ def list_saves(save_dir: Path = DEFAULT_SAVE_DIR) -> List[Optional[Dict[str, obj
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             p = data["player"]
+            hc = str(p.get("hero_class", "knight"))
+            cname = HERO_CLASSES[hc].name if hc in HERO_CLASSES else "Rycerz"
             summaries.append(
                 {
                     "slot": slot,
                     "name": p.get("name", "Wędrowiec"),
+                    "hero_class": cname,
                     "level": p.get("level", 1),
                     "floor": p.get("floor", 1),
                     "gold": p.get("gold", 0),
@@ -94,6 +102,7 @@ def record_hall_of_fame(
     entries.append(
         {
             "name": player.name,
+            "hero_class": player.class_def.name,
             "level": player.level,
             "floor": player.floor,
             "bosses": player.bosses_slain,
@@ -121,3 +130,105 @@ def load_hall_of_fame(save_dir: Path = DEFAULT_SAVE_DIR) -> List[Dict[str, objec
         return data if isinstance(data, list) else []
     except (OSError, ValueError):
         return []
+
+
+# ===================== PERSISTENT BESTIARY & ACHIEVEMENTS =====================
+
+def load_codex(save_dir: Path = DEFAULT_SAVE_DIR) -> Dict[str, object]:
+    path = _codex_path(save_dir)
+    if not path.exists():
+        return {"bestiary": {}, "achievements": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        best = data.get("bestiary", {})
+        achs = data.get("achievements", [])
+        return {
+            "bestiary": best if isinstance(best, dict) else {},
+            "achievements": achs if isinstance(achs, list) else [],
+        }
+    except (OSError, ValueError):
+        return {"bestiary": {}, "achievements": []}
+
+
+def _save_codex(codex: Dict[str, object], save_dir: Path = DEFAULT_SAVE_DIR) -> None:
+    save_dir.mkdir(parents=True, exist_ok=True)
+    _codex_path(save_dir).write_text(
+        json.dumps(codex, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def unlock_achievement(
+    ach_id: str, save_dir: Path = DEFAULT_SAVE_DIR
+) -> Optional[AchievementDef]:
+    if ach_id not in ACHIEVEMENTS:
+        return None
+    codex = load_codex(save_dir)
+    achs: List[str] = codex["achievements"]  # type: ignore[assignment]
+    if ach_id in achs:
+        return None
+    achs.append(ach_id)
+    _save_codex(codex, save_dir)
+    return ACHIEVEMENTS[ach_id]
+
+
+def record_enemy_kills(
+    enemy_ids: List[str],
+    initial_pack_size: int = 1,
+    save_dir: Path = DEFAULT_SAVE_DIR,
+) -> List[AchievementDef]:
+    if not enemy_ids:
+        return []
+    codex = load_codex(save_dir)
+    best: Dict[str, int] = codex["bestiary"]  # type: ignore[assignment]
+    achs: List[str] = codex["achievements"]  # type: ignore[assignment]
+    newly: List[AchievementDef] = []
+
+    for eid in enemy_ids:
+        best[eid] = int(best.get(eid, 0)) + 1
+
+    def _try_unlock(aid: str) -> None:
+        if aid in ACHIEVEMENTS and aid not in achs:
+            achs.append(aid)
+            newly.append(ACHIEVEMENTS[aid])
+
+    _try_unlock("first_blood")
+    if initial_pack_size >= 3:
+        _try_unlock("pack_slayer")
+    if "boss_evil_gemini" in enemy_ids:
+        _try_unlock("gemini_slayer")
+
+    _save_codex(codex, save_dir)
+    return newly
+
+
+def evaluate_player_achievements(
+    player: Player, save_dir: Path = DEFAULT_SAVE_DIR
+) -> List[AchievementDef]:
+    """Check milestone achievements from current player state."""
+    codex = load_codex(save_dir)
+    achs: List[str] = codex["achievements"]  # type: ignore[assignment]
+    newly: List[AchievementDef] = []
+
+    def _try(aid: str, cond: bool) -> None:
+        if cond and aid in ACHIEVEMENTS and aid not in achs:
+            achs.append(aid)
+            newly.append(ACHIEVEMENTS[aid])
+
+    _try("boss_slayer", player.bosses_slain >= 1)
+    _try("world_boss_slayer", player.world_bosses_slain >= 1)
+    _try("deep_delver", player.floor >= 5)
+    _try("roulette_king", player.roulette_balance >= 500)
+    _try("roulette_broke", player.roulette_balance <= -300)
+    _try("set_collector", len(player.active_sets()) >= 1)
+    _try("master_smith", any(lvl >= MAX_UPGRADE_LEVEL for lvl in player.item_upgrades.values()))
+
+    has_mythic = any(
+        ITEMS[iid].rarity == "mythic"
+        for iid in ([e.item_id for e in player.inventory] + [v for v in player.equipped.values() if v])
+        if iid in ITEMS
+    )
+    _try("mythic_finder", has_mythic)
+
+    if newly:
+        _save_codex(codex, save_dir)
+    return newly

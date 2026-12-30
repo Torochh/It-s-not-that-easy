@@ -1,4 +1,4 @@
-# It's Not That Easy — Terminal Roguelike RPG (v2.0)
+# It's Not That Easy — Terminal Roguelike RPG (v3.0)
 
 Minimalistyczna, terminalowa gra RPG typu roguelike napisana w **Pythonie 3** z wykorzystaniem wbudowanej biblioteki `curses` (zero zewnętrznych zależności!).
 
@@ -8,14 +8,20 @@ Projekt łączy i naprawia oryginalny kod **It's Not That Easy** oraz przenosi n
 
 ## Uruchomienie
 
-Wymagany jedynie **Python 3.10+** (na Linuxie/macOS działa od razu bez instalacji paczek):
+Wymagany **Python 3.10+**:
 
-```bash
-python3 main.py
-# lub z wymuszoną paletą 256 kolorów (niezależną od motywu terminala) albo czystym mono:
-python3 main.py --colors fixed
-python3 main.py --colors mono
-```
+- **Linux / macOS** (zero zewnętrznych zależności — `curses` jest wbudowane):
+  ```bash
+  python3 main.py
+  # lub z wymuszoną paletą 256 kolorów (niezależną od motywu terminala) albo czystym mono:
+  python3 main.py --colors fixed
+  python3 main.py --colors mono
+  ```
+- **Windows** (zalecany **Windows Terminal**):
+  ```powershell
+  pip install -r requirements.txt   # instaluje windows-curses tylko na Windowsie
+  python main.py
+  ```
 
 Zalecany minimalny rozmiar terminala: `84 × 26`. Tryb kolorów można też przełączać w locie klawiszem `T`.
 
@@ -25,7 +31,15 @@ Zalecany minimalny rozmiar terminala: `84 × 26`. Tryb kolorów można też prze
 
 ### Z oryginalnego *It's Not That Easy* (naprawione i rozbudowane)
 - **Eksploracja lochów w ASCII** — poruszanie się po połączonych komnatach za pomocą `WASD` lub strzałek (`E` Wrogowie, `$` Skarbiec, `M` Kupiec, `C` Kuźnia & Ognisko, `?` Zdarzenia, `B` Boss, `W` World Boss, `>` Zejście).
-- **Walka turowa z wieloma wrogami naraz (1–3 przeciwników)** — karty wrogów obok siebie z przełączaniem celu (`←`/`→` lub `Tab`), **Atak (cel)**, **Silny Cios (cel)**, **Zamach / Rozpłatanie (WSZYSCY)** atakujący całą grupę naraz, **Obrona**, używanie mikstur w walce oraz ucieczka. Bossowie od 3. piętra walczą dodatkowo z eskortą.
+- **4 grywalne Klasy Bohatera + 20 unikalnych przedmiotów klasowych i 4 zestawy klasowe** — **Rycerz** (*Przysięga Zakonu*), **Łotrzyk** (*Gildia Cieni*), **Berserker** (*Gniew Północy*) i **Alchemik** (*Krąg Alchemików*).
+- **Ikony ASCII przedmiotów i pełne opisy** — każdy przedmiot ma glif na listach, własną ikonę ASCII art (`5×13`) w panelu szczegółów oraz opis; każdy z **39 przeciwników i bossów** (w tym m.in. *Nietoperz Wampir*, *Pająk Jadowity*, *Mimik*, *Kultysta Mroku*, *Bazyliszek*, *Minotaur*, *Gargulec*, *Wampirzy Rycerz*, *Nekromanta*) ma własny ASCII art, opis i podwójną tabelę dropów (materiały + szansa na bezpośredni drop ekwipunku i sprzętu klasowego!).
+- **Walka turowa z wieloma wrogami i Intencjami (jak w *Slay the Spire*)** — karty 1–3 przeciwników obok siebie z widocznym zamiarem każdego wroga (`Atak`, `CIĘŻKI CIOS`, `Klątwa`, `Garda`, `Wzmocnienie`), przełączaniem celu (`←`/`→` lub `Tab`), **Umiejętnością Klasową**, **Zamachem / Rozpłataniem (WSZYSCY)** oraz eskortą Bossów od 3. piętra.
+- **Kowadło Ulepszeń (`+1` do `+5`) i Bonusy Zestawów** — ulepszaj założony sprzęt w Kuźni za Złoto i Żelazo (ryzykowne kucie na +3..+5) oraz łącz pasujące zestawy (np. *Strój Wędrowca*, *Tytanowy Bastion*, *Smocze Dziedzictwo*, *Pakt Otchłani*, *Relikty Discorda*).
+- **Biomy i Modyfikatory Pięter** — każde piętro ma własny klimat (od *Kanałów* po *Serwerownię Oracle*) oraz modyfikatory (*Złota Gorączka*, *Krwawy Księżyc*, *Echa Mądrości*, *Mgła Cienia*, *Przeciążenie Oracle*).
+- **Trwały Bestiariusz i 12 Osiągnięć (`[B]`)** — odkrywaj wpisy pokonanych potworów i bossów (wraz z ASCII artem i łupami) oraz zbieraj osiągnięcia między rozgrywkami.
+- **Fabuła, Lore i terminalowe Cutscenki (`game/story.py`)** — animowany Prolog z unikalną motywacją klasową, 8 rozdziałów zejścia aż do *Serwerowni Oracle*, kwestie przed walkami z Bossami/World Bossami, strzępy kronik w skarbcach oraz finałowe zakończenie kampanii na 8. piętrze (z możliwością gry w trybie nieskończonym 9+!).
+- **Wciągający Gameloop i Wyższy Poziom Trudności** — domyślny tryb **Trudny (*It's Not That Easy*)** (plus *Normalny* i *Koszmar*), **Faza 2 / Szał Bossów poniżej 45% HP** (z przyzwaniem posiłków!), **Pasek Zapału (0–100% -> gwarantowany Krytyk +35% dmg)**, **Kontrakty Piętra** z dodatkowymi nagrodami oraz **Wybór Reliktu Bossa (1 z 3)** po każdym pokonanym Bossie.
+- **Sortowanie i Filtry `[F]` w Plecaku, Sklepie, Sprzedaży i Craftingu** — porządek według kategorii, dopasowania do klasy, slotu i rzadkości + szybka sprzedaż sprzętu innych klas klawiszem `S` u Kupca.
 - **Działająca obrona, statusy i odporności** — `Krwawienie`, `Trucizna`, `Podpalenie`, `Zamrożenie`, `Strach` oraz odporności potworów (np. Szkielet odporny na krwawienie, Szlam na podpalenie, Szczur na truciznę).
 - **Naprawiony Crafting (18 receptur)** — warzenie mikstur i kucie ekwipunku z rdzeni potworów oraz trofeów bossów (bez błędu kasowania całych stacków składników!).
 - **System poziomów i punktów umiejętności** — awans daje `+2 pkt` do przydzielenia w Witalność, Siłę, Wytrzymałość lub Szczęście.
@@ -50,6 +64,7 @@ Zalecany minimalny rozmiar terminala: `84 × 26`. Tryb kolorów można też prze
 | `I` lub `Tab` | Ekwipunek (6 slotów) i Plecak |
 | `C` | Menu Craftingu |
 | `L` | Przydzielanie punktów umiejętności |
+| `B` | Bestiariusz i Osiągnięcia (Kodeks) |
 | `K` | Zapis gry (sloty 1–3) |
 | `T` | Przełącz tryb kolorów (`theme` / `fixed` / `mono`) |
 | `H` lub `?` | Pomoc i legenda mapy |

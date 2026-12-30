@@ -6,6 +6,8 @@ import random
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from game.data import FLOOR_BIOMES, FLOOR_MUTATORS, FloorMutatorDef
+
 
 # Tile types:
 # '#' = wall, '.' = walkable floor/corridor, ' ' = void
@@ -34,6 +36,34 @@ ROOM_LABELS_PL: Dict[str, str] = {
     "world_boss": "Portal World Bossa!",
     "stairs": "Zejście niżej",
 }
+
+
+@dataclass
+class FloorBounty:
+    kind: str  # clear_all_enemies, slay_enemies, visit_mystery, forge_action
+    title: str
+    target: int
+    progress: int = 0
+    completed: bool = False
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "kind": self.kind,
+            "title": self.title,
+            "target": self.target,
+            "progress": self.progress,
+            "completed": self.completed,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, object]) -> "FloorBounty":
+        return cls(
+            kind=str(d["kind"]),
+            title=str(d["title"]),
+            target=int(d.get("target", 1)),
+            progress=int(d.get("progress", 0)),
+            completed=bool(d.get("completed", False)),
+        )
 
 
 @dataclass
@@ -109,7 +139,24 @@ class DungeonFloor:
         self.boss_defeated: bool = False
         self.stairs_pos: Optional[Tuple[int, int]] = None
         self.required_enemy_clears: int = 2
+        self.biome_name: str = FLOOR_BIOMES[(floor_number - 1) % len(FLOOR_BIOMES)]
+        self.mutator_id: str = "calm"
+        self.bounty: Optional[FloorBounty] = None
         self._generate(rng or random.Random())
+
+    @property
+    def mutator(self) -> FloorMutatorDef:
+        return FLOOR_MUTATORS.get(self.mutator_id, FLOOR_MUTATORS["calm"])
+
+    def advance_bounty(self, event_kind: str, amount: int = 1) -> bool:
+        """Advance floor bounty progress. Returns True on the exact tick it completes."""
+        if not self.bounty or self.bounty.completed or self.bounty.kind != event_kind:
+            return False
+        self.bounty.progress = min(self.bounty.target, self.bounty.progress + amount)
+        if self.bounty.progress >= self.bounty.target:
+            self.bounty.completed = True
+            return True
+        return False
 
     def _carve_rect(self, x: int, y: int, w: int, h: int) -> None:
         for ry in range(y - 1, y + h + 1):
@@ -158,9 +205,17 @@ class DungeonFloor:
             (2, 13, 9, 5),   # BL
             (38, 13, 9, 5),  # BR
         ]
+        # Pick a floor mutator on floors >= 2 for run variety
+        if self.floor_number >= 2:
+            pool = [mid for mid in FLOOR_MUTATORS.keys() if mid != "calm"]
+            self.mutator_id = rng.choice(pool)
+        else:
+            self.mutator_id = "calm"
+
         side_types = ["enemy", "enemy", "enemy", "merchant", "treasure", "mystery"]
-        # On floors >= 2, 18% chance to replace one side room (treasure or mystery) with World Boss!
-        if self.floor_number >= 2 and rng.random() < 0.18:
+        # On floors >= 2, chance to replace one side room with World Boss!
+        wb_chance = 0.18 + self.mutator.world_boss_bonus
+        if self.floor_number >= 2 and rng.random() < wb_chance:
             side_types[5] = "world_boss"
         rng.shuffle(side_types)
 
@@ -198,7 +253,19 @@ class DungeonFloor:
         self.player_x = center.cx
         self.player_y = center.cy
         self.required_enemy_clears = 2
+        self._roll_bounty(rng)
         self._update_boss_unlock()
+
+    def _roll_bounty(self, rng: random.Random) -> None:
+        has_mystery = any(r.room_type == "mystery" for r in self.rooms)
+        options = [
+            FloorBounty("clear_all_enemies", "Wyczyść wszystkie 3 komnaty [E]", 3),
+            FloorBounty("slay_enemies", "Pokonaj 5 przeciwników na piętrze", 5),
+            FloorBounty("forge_action", "Wykuj lub ulepsz coś w Kuźni [C]", 1),
+        ]
+        if has_mystery:
+            options.append(FloorBounty("visit_mystery", "Zbadaj Tajemniczą Komnatę [?]", 1))
+        self.bounty = rng.choice(options)
 
     def enemy_rooms_cleared_count(self) -> int:
         return sum(1 for r in self.rooms if r.room_type == "enemy" and r.cleared)
@@ -276,6 +343,9 @@ class DungeonFloor:
             "boss_defeated": self.boss_defeated,
             "stairs_pos": list(self.stairs_pos) if self.stairs_pos else None,
             "required_enemy_clears": self.required_enemy_clears,
+            "biome_name": self.biome_name,
+            "mutator_id": self.mutator_id,
+            "bounty": self.bounty.to_dict() if self.bounty else None,
         }
 
     @classmethod
@@ -294,4 +364,11 @@ class DungeonFloor:
         sp = d.get("stairs_pos")
         df.stairs_pos = (int(sp[0]), int(sp[1])) if isinstance(sp, list) and len(sp) == 2 else None
         df.required_enemy_clears = int(d.get("required_enemy_clears", 2))
+        df.biome_name = str(
+            d.get("biome_name", FLOOR_BIOMES[(df.floor_number - 1) % len(FLOOR_BIOMES)])
+        )
+        mid = str(d.get("mutator_id", "calm"))
+        df.mutator_id = mid if mid in FLOOR_MUTATORS else "calm"
+        raw_b = d.get("bounty")
+        df.bounty = FloorBounty.from_dict(raw_b) if isinstance(raw_b, dict) else None
         return df
